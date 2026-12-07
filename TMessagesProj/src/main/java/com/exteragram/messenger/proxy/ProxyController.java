@@ -64,7 +64,7 @@ public final class ProxyController {
     private static final String PINNED_PROXIES = "proxy_pinned";
     private static final String PINNED_PROXIES_ORDER = "proxy_pinned_order";
     private static final String PROXY_NAMES = "proxy_names";
-    private static final int PROXY_SERIALIZATION_VERSION = 5;
+    private static final int PROXY_SERIALIZATION_VERSION = 6;
 
     private static final ProxyController INSTANCE = new ProxyController();
 
@@ -131,6 +131,10 @@ public final class ProxyController {
             serializedData.writeInt64(info.ping);
             serializedData.writeInt64(info.availableCheckTime);
             serializedData.writeBool(info.settings.getType() == ProxySettings.Type.WEB);
+            serializedData.writeInt32(ProxySettings.typeToInt(info.settings.getType()));
+            serializedData.writeString(info.settings.getType() == ProxySettings.Type.VLESS
+                    ? VlessKeystoreHelper.encrypt(info.settings.getVlessConfig())
+                    : "");
         }
         SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
         preferences.edit().putString("proxy_list", Base64.encodeToString(serializedData.toByteArray(), Base64.NO_WRAP)).apply();
@@ -176,6 +180,17 @@ public final class ProxyController {
         String name = normalizeName(overrideName);
         if (TextUtils.isEmpty(name)) {
             name = getName(proxyInfo);
+        }
+        if (proxyInfo.settings.getType() == ProxySettings.Type.VLESS) {
+            if (!TextUtils.isEmpty(name) && !TextUtils.isEmpty(proxyInfo.settings.getVlessConfig())) {
+                VlessProfile prof = VlessProfile.fromJson(proxyInfo.settings.getVlessConfig());
+                prof.setName(name);
+                String[] built = ConnectionsManager.vlessBuildLink(prof.toJsonString());
+                if (built != null && built.length > 0 && !TextUtils.isEmpty(built[0])) {
+                    return built[0];
+                }
+            }
+            return link;
         }
         if (TextUtils.isEmpty(name)) {
             return link;
@@ -230,10 +245,107 @@ public final class ProxyController {
     }
 
     public synchronized String getProxyTypeName(SharedConfig.ProxyInfo proxyInfo) {
+        if (proxyInfo != null && proxyInfo.settings.getType() == ProxySettings.Type.VLESS) {
+            VlessProfile prof = VlessProfile.fromJson(proxyInfo.settings.getVlessConfig());
+            return "VLESS (" + prof.getSummaryBadge() + ")";
+        }
         if (proxyInfo != null && proxyInfo.settings.getType() == ProxySettings.Type.WEB) {
             return LocaleController.getString(R.string.UseProxyWeb);
         }
         return isTelegramProxy(proxyInfo) ? LocaleController.getString(R.string.UseProxyTelegram) : LocaleController.getString(R.string.UseProxySocks5);
+    }
+
+    public static final class BatchImportResult {
+        public final int imported;
+        public final int failed;
+        public final ArrayList<String> errors = new ArrayList<>();
+        public final ArrayList<SharedConfig.ProxyInfo> proxies = new ArrayList<>();
+
+        public BatchImportResult(int imported, int failed) {
+            this.imported = imported;
+            this.failed = failed;
+        }
+    }
+
+    public synchronized BatchImportResult importVlessBatch(String rawInput) {
+        ensureLoaded();
+        if (TextUtils.isEmpty(rawInput)) {
+            return new BatchImportResult(0, 0);
+        }
+        ArrayList<String> candidates = new ArrayList<>();
+        String trimmed = rawInput.trim();
+        if (trimmed.startsWith("[")) {
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray(trimmed);
+                for (int i = 0; i < arr.length(); i++) {
+                    Object item = arr.get(i);
+                    candidates.add(item.toString());
+                }
+            } catch (Exception e) {
+                candidates.add(trimmed);
+            }
+        } else if (trimmed.startsWith("{")) {
+            try {
+                org.json.JSONObject obj = new org.json.JSONObject(trimmed);
+                org.json.JSONArray outbounds = obj.optJSONArray("outbounds");
+                if (outbounds != null && outbounds.length() > 1) {
+                    boolean extractedVless = false;
+                    for (int i = 0; i < outbounds.length(); i++) {
+                        org.json.JSONObject ob = outbounds.optJSONObject(i);
+                        if (ob != null && "vless".equalsIgnoreCase(ob.optString("protocol"))) {
+                            org.json.JSONObject single = new org.json.JSONObject();
+                            org.json.JSONArray one = new org.json.JSONArray();
+                            one.put(ob);
+                            single.put("outbounds", one);
+                            candidates.add(single.toString());
+                            extractedVless = true;
+                        }
+                    }
+                    if (!extractedVless) {
+                        candidates.add(trimmed);
+                    }
+                } else {
+                    candidates.add(trimmed);
+                }
+            } catch (Exception e) {
+                candidates.add(trimmed);
+            }
+        } else {
+            String[] lines = trimmed.split("[\\r\\n]+");
+            for (String line : lines) {
+                String t = line.trim();
+                if (!TextUtils.isEmpty(t)) {
+                    candidates.add(t);
+                }
+            }
+        }
+
+        int okCount = 0;
+        int failCount = 0;
+        BatchImportResult result = new BatchImportResult(0, 0);
+        for (String candidate : candidates) {
+            String[] errHolder = new String[1];
+            ProxySettings settings = ProxySettings.fromVlessInput(candidate, errHolder);
+            if (settings == null || !settings.isValid()) {
+                failCount++;
+                if (!TextUtils.isEmpty(errHolder[0])) {
+                    result.errors.add(errHolder[0]);
+                }
+                continue;
+            }
+            VlessProfile prof = VlessProfile.fromJson(settings.getVlessConfig());
+            SharedConfig.ProxyInfo info = saveProxy(new SharedConfig.ProxyInfo(settings), null, prof.getName());
+            result.proxies.add(info);
+            okCount++;
+        }
+        return buildBatchSummary(okCount, failCount, result);
+    }
+
+    private BatchImportResult buildBatchSummary(int ok, int fail, BatchImportResult source) {
+        BatchImportResult out = new BatchImportResult(ok, fail);
+        out.errors.addAll(source.errors);
+        out.proxies.addAll(source.proxies);
+        return out;
     }
 
     public void requestProxyCountry(SharedConfig.ProxyInfo proxyInfo, ProxyCountryCallback callback) {
@@ -513,13 +625,24 @@ public final class ProxyController {
             if (count == -1) {
                 int version = data.readByte(false);
 
-                if (version == PROXY_SERIALIZATION_VERSION) {
+                if (version == PROXY_SERIALIZATION_VERSION || version == 5) {
                     count = data.readInt32(false);
                     for (int i = 0; i < count; i++) {
                         final SharedConfig.ProxyInfo info = readProxyInfo(data);
                         info.ping = data.readInt64(false);
                         info.availableCheckTime = SharedConfig.ProxyInfo.normalizeAvailableCheckTime(data.readInt64(false));
-                        if (data.readBool(false)) {
+                        boolean isWeb = data.readBool(false);
+                        int typeCode = version == PROXY_SERIALIZATION_VERSION ? data.readInt32(false) : -1;
+                        String encryptedVless = version == PROXY_SERIALIZATION_VERSION ? data.readString(false) : "";
+                        if (typeCode == ProxySettings.typeToInt(ProxySettings.Type.VLESS)) {
+                            String vlessJson = !TextUtils.isEmpty(encryptedVless) ? VlessKeystoreHelper.decrypt(encryptedVless) : "";
+                            info.settings = ProxySettings.builder()
+                                    .setType(ProxySettings.Type.VLESS)
+                                    .setAddress(info.settings.getAddress())
+                                    .setPort(info.settings.getPort())
+                                    .setVlessConfig(vlessJson)
+                                    .build();
+                        } else if (isWeb) {
                             info.settings = ProxySettings.builder()
                                     .setType(ProxySettings.Type.WEB)
                                     .setAddress(info.settings.getAddress())

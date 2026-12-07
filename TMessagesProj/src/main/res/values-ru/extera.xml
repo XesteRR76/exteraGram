@@ -12,8 +12,8 @@
 -->
 
 <resources>
-    <string name="exteraAppName" translatable="false">exteraGram</string>
-    <string name="Preferences">Настройки exteraGram</string>
+    <string name="exteraAppName" translatable="false">VlessGram</string>
+    <string name="Preferences">Настройки VlessGram</string>
 
     <!-- Главное меню -->
     <string name="Links">Ссылки</string>
@@ -1414,4 +1414,41 @@
     <string name="MaximumReactionsGroupValue_many">%d реакций на сообщение</string>
     <string name="MaximumReactionsGroupValue_other">%d реакций на сообщение</string>
     <string name="MaximumReactionsGroupInfo">Ограничьте количество разных реакций, которые можно поставить на сообщение, включая уже отправленные.</string>
+
+    <!-- VLESS / VlessGram -->
+    <string name="UseProxyVless">VLESS (Встроенный Xray-core)</string>
+    <string name="VlessStrictMode">Строгий режим VLESS (без прямого fallback)</string>
+    <string name="VlessStrictModeInfo">Блокирует прямое соединение при ошибке VLESS. Звонки (WebRTC), FCM push и Mini Apps не проксируются через VLESS на Android.</string>
+    <string name="VlessStrictAndScopeNotice">Строгий режим: блокирует прямой выход при ошибке. Примечание: WebRTC-звонки, FCM-пуши и внешние WebView не идут через VLESS на Android (локальные прокси и VPNService не используются).</string>
+    <string name="VlessPasteLinkOrBatch">Вставить vless:// или пакет из буфера</string>
+    <string name="VlessImportJson">Импорт ссылки vless:// или Xray JSON</string>
+    <string name="VlessScanQr">Сканировать QR-код (Камера / Галерея)</string>
+    <string name="VlessBatchImport">Пакетный импорт VLESS</string>
+    <string name="VlessBatchImportHint">Вставьте одну или несколько ссылок vless:// построчно или JSON outbound Xray</string>
+    <string name="VlessBatchResult">Импортировано профилей: %1$d (ошибок: %2$d)</string>
+    <string name="VlessClipboardEmpty">Буфер обмена не содержит текста</string>
+    <string name="VlessUuid">UUID</string>
+    <string name="VlessEncryption">Шифрование (none)</string>
+    <string name="VlessTransport">Транспорт</string>
+    <string name="VlessSecurity">Защита</string>
+    <string name="VlessFlow">Flow</string>
+    <string name="VlessFlowNone">Нет</string>
+    <string name="VlessXhttpMode">Режим XHTTP</string>
+    <string name="VlessXhttpHost">Host XHTTP</string>
+    <string name="VlessXhttpPath">Path XHTTP</string>
+    <string name="VlessXhttpExtra">Доп. JSON XHTTP (extra)</string>
+    <string name="VlessSni">SNI (Server Name)</string>
+    <string name="VlessFingerprintPreset">Пресет uTLS Fingerprint</string>
+    <string name="VlessFingerprint">Fingerprint (fp)</string>
+    <string name="VlessFingerprintNone">Нет</string>
+    <string name="VlessAlpn">ALPN (через запятую)</string>
+    <string name="VlessPinnedCert">SHA-256 сертификата (pcs)</string>
+    <string name="VlessVerifyCertName">Имя сертификата (vcn)</string>
+    <string name="VlessRealityPbk">Публичный ключ REALITY (pbk)</string>
+    <string name="VlessRealitySid">Short ID REALITY (sid)</string>
+    <string name="VlessRealitySpx">SpiderX REALITY (spx)</string>
+    <string name="VlessErrInvalidExtraJson">Некорректный JSON в поле extra XHTTP</string>
+    <string name="VlessTestThreeStage">Проверить (TCP / Xray / MTProto)</string>
+    <string name="VlessDiagnosticsAndStats">Статистика и диагностика VLESS</string>
+    <string name="VlessAttribution">Основано на exteraGram (exteraSquad/exteraGram) + Xray-core</string>
 </resources>

@@ -19,6 +19,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.res.Configuration;
+import android.net.LinkProperties;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -177,7 +178,7 @@ public class ApplicationLoader extends Application implements Provider {
         } catch (Exception e) {
             FileLog.e(e);
         }
-        return new File("/data/data/com.exteragram.messenger/files");
+        return new File("/data/data/org.vlessgram.android/files");
     }
 
     public static File getFilesDirFixed(String child) {
@@ -498,11 +499,19 @@ public class ApplicationLoader extends Application implements Provider {
 
     private void initFirebase() {
         AndroidUtilities.runOnUIThread(() -> {
-            firebaseAnalytics = FirebaseAnalytics.getInstance(this);
-            firebaseCrashlytics = FirebaseCrashlytics.getInstance();
-            firebaseCrashlytics.setCustomKey("app_flavor", BuildVars.IS_LITE_VERSION ? "lite" : "full");
-            firebaseAnalytics.setAnalyticsCollectionEnabled(ExteraConfig.getUseGoogleAnalytics());
-            firebaseCrashlytics.setCrashlyticsCollectionEnabled(ExteraConfig.getUseGoogleCrashlytics());
+            try {
+                if (com.google.firebase.FirebaseApp.getApps(this).isEmpty()) {
+                    return;
+                }
+                firebaseAnalytics = FirebaseAnalytics.getInstance(this);
+                firebaseCrashlytics = FirebaseCrashlytics.getInstance();
+                firebaseCrashlytics.setCustomKey("app_flavor", BuildVars.IS_LITE_VERSION ? "lite" : "full");
+                firebaseAnalytics.setAnalyticsCollectionEnabled(ExteraConfig.getUseGoogleAnalytics());
+                firebaseCrashlytics.setCrashlyticsCollectionEnabled(ExteraConfig.getUseGoogleCrashlytics());
+            } catch (Throwable ignore) {
+                firebaseAnalytics = null;
+                firebaseCrashlytics = null;
+            }
         });
     }
 
@@ -558,12 +567,19 @@ public class ApplicationLoader extends Application implements Provider {
                             @Override
                             public void onAvailable(@NonNull Network network) {
                                 lastKnownNetworkType = -1;
+                                syncVlessDns(network);
                                 checkProxyForNetworkState();
+                            }
+
+                            @Override
+                            public void onLinkPropertiesChanged(@NonNull Network network, @NonNull LinkProperties linkProperties) {
+                                ConnectionsManager.updateSystemDnsForVless(linkProperties);
                             }
 
                             @Override
                             public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities networkCapabilities) {
                                 lastKnownNetworkType = -1;
+                                syncVlessDns(network);
                                 checkProxyForNetworkState();
                             }
 
@@ -575,10 +591,20 @@ public class ApplicationLoader extends Application implements Provider {
                         };
                         connectivityManager.registerDefaultNetworkCallback(networkCallback);
                     }
+                    syncVlessDns(connectivityManager.getActiveNetwork());
                 }
             } catch (Throwable ignore) {
 
             }
+        }
+    }
+
+    private static void syncVlessDns(Network network) {
+        try {
+            if (connectivityManager != null && network != null) {
+                ConnectionsManager.updateSystemDnsForVless(connectivityManager.getLinkProperties(network));
+            }
+        } catch (Throwable ignore) {
         }
     }
 
@@ -598,17 +624,18 @@ public class ApplicationLoader extends Application implements Provider {
                 if (!autoDisabled) {
                     return;
                 }
-                String proxyAddress = preferences.getString("proxy_ip", "");
+                ProxySettings savedSettings = ProxySettings.fromSharedPreferences(preferences);
+                boolean hasValid = savedSettings.isValid();
 
                 SharedPreferences.Editor editor = preferences.edit()
                         .putBoolean(PREF_PROXY_AUTO_DISABLED, false);
-                if (!TextUtils.isEmpty(proxyAddress)) {
+                if (hasValid) {
                     editor.putBoolean("proxy_enabled", true);
                 }
                 editor.apply();
 
-                if (!TextUtils.isEmpty(proxyAddress)) {
-                    ConnectionsManager.setProxySettings(true, ProxySettings.fromSharedPreferences(preferences));
+                if (hasValid) {
+                    ConnectionsManager.setProxySettings(true, savedSettings);
                     NotificationCenter.getGlobalInstance().postNotificationNameOnUIThread(NotificationCenter.proxySettingsChanged);
                 }
                 return;
@@ -618,8 +645,8 @@ public class ApplicationLoader extends Application implements Provider {
                 return;
             }
             boolean proxyEnabled = preferences.getBoolean("proxy_enabled", false);
-            String proxyAddress = preferences.getString("proxy_ip", "");
-            if (!proxyEnabled || TextUtils.isEmpty(proxyAddress)) {
+            ProxySettings savedSettings = ProxySettings.fromSharedPreferences(preferences);
+            if (!proxyEnabled || !savedSettings.isValid()) {
                 return;
             }
             preferences.edit()

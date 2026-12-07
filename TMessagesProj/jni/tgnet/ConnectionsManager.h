@@ -69,6 +69,7 @@ public:
     void setIpStrategy(uint8_t value);
     void init(uint32_t version, int32_t layer, int32_t apiId, std::string deviceModel, std::string systemVersion, std::string appVersion, std::string langCode, std::string systemLangCode, std::string configPath, std::string logPath, std::string regId, std::string cFingerprint, std::string installerId, std::string packageId, int32_t timezoneOffset, int64_t userId, bool userPremium, bool isPaused, bool enablePushConnection, bool hasNetwork, int32_t networkType, int32_t performanceClass);
     void setProxySettings(std::string address, uint16_t port, std::string username, std::string password, std::string secret);
+    void setVlessProxySettings(std::string vlessConfigJson, bool strictMode);
     void setLangCode(std::string langCode);
     void setRegId(std::string regId);
     void setSystemLangCode(std::string langCode);
@@ -76,6 +77,7 @@ public:
     void setPushConnectionEnabled(bool value);
     void applyDnsConfig(NativeByteBuffer *buffer, std::string phone, int32_t date);
     int64_t checkProxy(std::string address, uint16_t port, std::string username, std::string password, std::string secret, onRequestTimeFunc requestTimeFunc, jobject ptr1);
+    int64_t checkVlessProxy(std::string vlessConfigJson, onRequestTimeFunc requestTimeFunc, jobject ptr1);
 
 #ifdef ANDROID
     void sendRequest(TLObject *object, onCompleteFunc onComplete, onQuickAckFunc onQuickAck, onWriteToSocketFunc onWriteToSocket, onRequestClearFunc onClear, uint32_t flags, uint32_t datacenterId, ConnectionType connectionType, bool immediate, int32_t requestToken);
@@ -191,6 +193,9 @@ private:
     std::string proxyPassword = "";
     std::string proxyAddress = "";
     std::string proxySecret = "";
+    std::string proxyVlessConfig = "";
+    bool proxyVlessEnabled = false;
+    bool proxyVlessStrict = true;
     uint16_t proxyPort = 1080;
     int32_t lastPingProxyId = 2000000;
     std::vector<std::unique_ptr<ProxyCheckInfo>> proxyCheckQueue;
@@ -261,6 +266,7 @@ private:
     ConnectiosManagerDelegate *delegate = nullptr;
 
     friend class ConnectionSocket;
+    friend class VlessChannel;
     friend class ConnectionSession;
     friend class Connection;
     friend class Timer;

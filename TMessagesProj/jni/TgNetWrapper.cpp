@@ -7,6 +7,7 @@
 #include "tgnet/ConnectionSocket.h"
 #include "tgnet/FileLog.h"
 #include "tgnet/Handshake.h"
+#include "tgnet/VlessTransport.h"
 #include "SensitiveRequestPolicy.h"
 #include "SensitiveRequestSwitch.h"
 #include <openssl/rand.h>
@@ -449,6 +450,72 @@ void applyDatacenterAddress(JNIEnv *env, jclass c, jint instanceNum, jint datace
     }
 }
 
+static std::string jstringToStdString(JNIEnv *env, jstring str) {
+    if (str == nullptr) {
+        return std::string();
+    }
+    const char *chars = env->GetStringUTFChars(str, nullptr);
+    if (chars == nullptr) {
+        return std::string();
+    }
+    std::string out(chars);
+    env->ReleaseStringUTFChars(str, chars);
+    return out;
+}
+
+static jstring utf8ToJstring(JNIEnv *env, const std::string &utf8) {
+    if (utf8.empty()) {
+        return env->NewStringUTF("");
+    }
+    std::vector<jchar> utf16;
+    utf16.reserve(utf8.size());
+    const unsigned char *p = reinterpret_cast<const unsigned char *>(utf8.data());
+    size_t i = 0;
+    const size_t n = utf8.size();
+    while (i < n) {
+        uint32_t cp = 0xFFFD;
+        unsigned char c = p[i];
+        if (c < 0x80) {
+            cp = c;
+            i += 1;
+        } else if ((c & 0xE0) == 0xC0 && i + 1 < n && (p[i + 1] & 0xC0) == 0x80) {
+            cp = ((c & 0x1F) << 6) | (p[i + 1] & 0x3F);
+            i += 2;
+        } else if ((c & 0xF0) == 0xE0 && i + 2 < n && (p[i + 1] & 0xC0) == 0x80 && (p[i + 2] & 0xC0) == 0x80) {
+            cp = ((c & 0x0F) << 12) | ((p[i + 1] & 0x3F) << 6) | (p[i + 2] & 0x3F);
+            i += 3;
+        } else if ((c & 0xF8) == 0xF0 && i + 3 < n && (p[i + 1] & 0xC0) == 0x80 && (p[i + 2] & 0xC0) == 0x80 && (p[i + 3] & 0xC0) == 0x80) {
+            cp = ((c & 0x07) << 18) | ((p[i + 1] & 0x3F) << 12) | ((p[i + 2] & 0x3F) << 6) | (p[i + 3] & 0x3F);
+            i += 4;
+        } else {
+            i += 1;
+        }
+        if (cp <= 0xFFFF) {
+            utf16.push_back(static_cast<jchar>(cp));
+        } else if (cp <= 0x10FFFF) {
+            cp -= 0x10000;
+            utf16.push_back(static_cast<jchar>(0xD800 + (cp >> 10)));
+            utf16.push_back(static_cast<jchar>(0xDC00 + (cp & 0x3FF)));
+        } else {
+            utf16.push_back(static_cast<jchar>(0xFFFD));
+        }
+    }
+    return env->NewString(utf16.data(), static_cast<jsize>(utf16.size()));
+}
+
+static jobjectArray makeStringPair(JNIEnv *env, const std::string &first, const std::string &second) {
+    jclass strCls = env->FindClass("java/lang/String");
+    jobjectArray arr = env->NewObjectArray(2, strCls, nullptr);
+    jstring jFirst = utf8ToJstring(env, first);
+    jstring jSecond = utf8ToJstring(env, second);
+    env->SetObjectArrayElement(arr, 0, jFirst);
+    env->SetObjectArrayElement(arr, 1, jSecond);
+    env->DeleteLocalRef(jFirst);
+    env->DeleteLocalRef(jSecond);
+    env->DeleteLocalRef(strCls);
+    return arr;
+}
+
 void setProxySettings(JNIEnv *env, jclass c, jint instanceNum, jstring address, jint port, jstring username, jstring password, jstring secret) {
     const char *addressStr = env->GetStringUTFChars(address, 0);
     const char *usernameStr = env->GetStringUTFChars(username, 0);
@@ -469,6 +536,72 @@ void setProxySettings(JNIEnv *env, jclass c, jint instanceNum, jstring address, 
     if (secretStr != 0) {
         env->ReleaseStringUTFChars(secret, secretStr);
     }
+}
+
+void setVlessProxySettings(JNIEnv *env, jclass c, jint instanceNum, jstring vlessConfigJson, jboolean strictMode) {
+    std::string cfg = jstringToStdString(env, vlessConfigJson);
+    ConnectionsManager::getInstance(instanceNum).setVlessProxySettings(cfg, strictMode != JNI_FALSE);
+}
+
+jlong checkVlessProxy(JNIEnv *env, jclass c, jint instanceNum, jstring vlessConfigJson, jobject requestTimeFunc) {
+    std::string cfg = jstringToStdString(env, vlessConfigJson);
+    if (requestTimeFunc != nullptr) {
+        DEBUG_REF("sendRequest requestTimeFunc");
+        requestTimeFunc = env->NewGlobalRef(requestTimeFunc);
+    }
+    return ConnectionsManager::getInstance(instanceNum).checkVlessProxy(cfg, [instanceNum, requestTimeFunc](int64_t time) {
+        if (requestTimeFunc != nullptr) {
+            jniEnv[instanceNum]->CallVoidMethod(requestTimeFunc, jclass_RequestTimeDelegate_run, time);
+        }
+    }, requestTimeFunc);
+}
+
+jint vlessSetDnsServers(JNIEnv *env, jclass c, jstring csvServers) {
+    return (jint) VlessTransport::setDnsServers(jstringToStdString(env, csvServers));
+}
+
+jobjectArray vlessValidateConfig(JNIEnv *env, jclass c, jstring input) {
+    std::string outJson;
+    std::string outErr;
+    VlessTransport::validateConfig(jstringToStdString(env, input), outJson, outErr);
+    return makeStringPair(env, outJson, outErr);
+}
+
+jobjectArray vlessParseLink(JNIEnv *env, jclass c, jstring input) {
+    std::string outJson;
+    std::string outErr;
+    VlessTransport::parseLink(jstringToStdString(env, input), outJson, outErr);
+    return makeStringPair(env, outJson, outErr);
+}
+
+jobjectArray vlessBuildLink(JNIEnv *env, jclass c, jstring profileJson) {
+    std::string outLink;
+    std::string outErr;
+    VlessTransport::buildLink(jstringToStdString(env, profileJson), outLink, outErr);
+    return makeStringPair(env, outLink, outErr);
+}
+
+jstring vlessProbe(JNIEnv *env, jclass c, jstring configInput, jstring targetHost, jint targetPort, jint timeoutMs) {
+    std::string outReport;
+    VlessTransport::probe(
+        jstringToStdString(env, configInput),
+        jstringToStdString(env, targetHost),
+        (uint16_t) targetPort,
+        (uint32_t) timeoutMs,
+        outReport);
+    return utf8ToJstring(env, outReport);
+}
+
+jstring vlessGetStats(JNIEnv *env, jclass c) {
+    return utf8ToJstring(env, VlessTransport::getStatsJson());
+}
+
+jstring vlessGetLogs(JNIEnv *env, jclass c) {
+    return utf8ToJstring(env, VlessTransport::getLogs());
+}
+
+jstring vlessGetVersion(JNIEnv *env, jclass c) {
+    return utf8ToJstring(env, VlessTransport::getVersion());
 }
 
 jint getConnectionState(JNIEnv *env, jclass c, jint instanceNum) {
@@ -764,6 +897,7 @@ static JNINativeMethod ConnectionsManagerMethods[] = {
         {"native_bindRequestToGuid", "(III)V", (void *) bindRequestToGuid},
         {"native_applyDatacenterAddress", "(IILjava/lang/String;I)V", (void *) applyDatacenterAddress},
         {"native_setProxySettings", "(ILjava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", (void *) setProxySettings},
+        {"native_setVlessProxySettings", "(ILjava/lang/String;Z)V", (void *) setVlessProxySettings},
         {"native_getConnectionState", "(I)I", (void *) getConnectionState},
         {"native_setUserId", "(IJ)V", (void *) setUserId},
         {"native_init", "(IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IJZZZII)V", (void *) init},
@@ -781,6 +915,15 @@ static JNINativeMethod ConnectionsManagerMethods[] = {
         {"native_setJava", "(Z)V", (void *) setJava},
         {"native_applyDnsConfig", "(IJLjava/lang/String;I)V", (void *) applyDnsConfig},
         {"native_checkProxy", "(ILjava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/telegram/tgnet/RequestTimeDelegate;)J", (void *) checkProxy},
+        {"native_checkVlessProxy", "(ILjava/lang/String;Lorg/telegram/tgnet/RequestTimeDelegate;)J", (void *) checkVlessProxy},
+        {"native_vlessSetDnsServers", "(Ljava/lang/String;)I", (void *) vlessSetDnsServers},
+        {"native_vlessValidateConfig", "(Ljava/lang/String;)[Ljava/lang/String;", (void *) vlessValidateConfig},
+        {"native_vlessParseLink", "(Ljava/lang/String;)[Ljava/lang/String;", (void *) vlessParseLink},
+        {"native_vlessBuildLink", "(Ljava/lang/String;)[Ljava/lang/String;", (void *) vlessBuildLink},
+        {"native_vlessProbe", "(Ljava/lang/String;Ljava/lang/String;II)Ljava/lang/String;", (void *) vlessProbe},
+        {"native_vlessGetStats", "()Ljava/lang/String;", (void *) vlessGetStats},
+        {"native_vlessGetLogs", "()Ljava/lang/String;", (void *) vlessGetLogs},
+        {"native_vlessGetVersion", "()Ljava/lang/String;", (void *) vlessGetVersion},
         {"native_onHostNameResolved", "(Ljava/lang/String;JLjava/lang/String;)V", (void *) onHostNameResolved},
         {"native_discardConnection", "(III)V", (void *) discardConnection},
         {"native_failNotRunningRequest", "(II)V", (void *) failNotRunningRequest},

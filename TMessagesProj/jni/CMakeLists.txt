@@ -105,6 +105,11 @@ add_subdirectory(
         ${CMAKE_CURRENT_BINARY_DIR}/prisma
         EXCLUDE_FROM_ALL)
 
+# vlesscore (embedded Go Xray-core shared library)
+add_library(vlesscore SHARED IMPORTED)
+set_target_properties(vlesscore PROPERTIES
+        IMPORTED_LOCATION "${CMAKE_HOME_DIRECTORY}/../jniLibs/${ANDROID_ABI}/libvlesscore.so")
+
 #tgnet
 add_library(tgnet STATIC
         openssl/aes_ige.c
@@ -117,6 +122,7 @@ add_library(tgnet STATIC
         tgnet/ConnectionsManager.cpp
         tgnet/TLSHello.cpp
         tgnet/ConnectionSocket.cpp
+        tgnet/VlessTransport.cpp
         tgnet/Datacenter.cpp
         tgnet/EventObject.cpp
         tgnet/FileLog.cpp
@@ -136,9 +142,11 @@ target_compile_definitions(tgnet PUBLIC
         HAVE_PTHREAD)
 target_include_directories(tgnet PUBLIC
         third_party/boringssl/include
-        openssl/include)
+        openssl/include
+        vlesscore)
 target_link_libraries(tgnet
-        crypto)
+        crypto
+        vlesscore)
 
 # tlottie (prebuilt Rust static library)
 add_library(tlottie STATIC IMPORTED)
@@ -326,6 +334,7 @@ target_link_libraries(${NATIVE_LIB}
         wasm
         tgcalls_tp
         tgnet
+        vlesscore
         prisma
         tlottie
         wallet_engine_jni

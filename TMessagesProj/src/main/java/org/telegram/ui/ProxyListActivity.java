@@ -44,6 +44,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.ProxyDisableCondition;
 import com.exteragram.messenger.proxy.ProxyController;
+import com.exteragram.messenger.proxy.VlessProfile;
+import com.exteragram.messenger.proxy.VlessUiHelper;
 import com.exteragram.messenger.utils.ui.PopupUtils;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -105,6 +107,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     @Keep
     private int useProxyRow;
     private int proxyDisableRow;
+    private int vlessStrictRow;
     private int useProxyShadowRow;
     private int proxyDisableShadowRow;
     private int connectionsHeaderRow;
@@ -112,6 +115,9 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     private int proxyEndRow;
     @Keep
     private int proxyAddRow;
+    private int vlessImportRow;
+    private int vlessDiagRow;
+    private int vlessInfoRow;
     private int proxyShadowRow;
     private int rotationRow;
     private int rotationTimeoutRow;
@@ -245,34 +251,37 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
 
         public void updateStatus() {
             int colorKey;
+            String vlessPrefix = currentInfo != null && currentInfo.settings.getType() == ProxySettings.Type.VLESS
+                    ? "VLESS · "
+                    : "";
             if (ProxyController.getInstance().getCurrentProxy() == currentInfo && useProxySettings) {
                 if (currentConnectionState == ConnectionsManager.ConnectionStateConnected || currentConnectionState == ConnectionsManager.ConnectionStateUpdating) {
                     colorKey = Theme.key_windowBackgroundWhiteBlueText6;
                     if (currentInfo.ping != 0) {
-                        valueTextView.setText(getString(R.string.Connected) + ", " + LocaleController.formatString("Ping", R.string.Ping, currentInfo.ping));
+                        valueTextView.setText(vlessPrefix + getString(R.string.Connected) + ", " + LocaleController.formatString("Ping", R.string.Ping, currentInfo.ping));
                     } else {
-                        valueTextView.setText(getString(R.string.Connected));
+                        valueTextView.setText(vlessPrefix + getString(R.string.Connected));
                     }
                     if (!currentInfo.checking && !currentInfo.available) {
                         currentInfo.availableCheckTime = 0;
                     }
                 } else {
                     colorKey = Theme.key_windowBackgroundWhiteGrayText2;
-                    valueTextView.setText(getString(R.string.Connecting));
+                    valueTextView.setText(vlessPrefix + getString(R.string.Connecting));
                 }
             } else {
                 if (currentInfo.checking) {
-                    valueTextView.setText(getString(R.string.Checking));
+                    valueTextView.setText(vlessPrefix + getString(R.string.Checking));
                     colorKey = Theme.key_windowBackgroundWhiteGrayText2;
                 } else if (currentInfo.available) {
                     if (currentInfo.ping != 0) {
-                        valueTextView.setText(getString(R.string.Available) + ", " + LocaleController.formatString("Ping", R.string.Ping, currentInfo.ping));
+                        valueTextView.setText(vlessPrefix + getString(R.string.Available) + ", " + LocaleController.formatString("Ping", R.string.Ping, currentInfo.ping));
                     } else {
-                        valueTextView.setText(getString(R.string.Available));
+                        valueTextView.setText(vlessPrefix + getString(R.string.Available));
                     }
                     colorKey = Theme.key_windowBackgroundWhiteGreenText;
                 } else {
-                    valueTextView.setText(getString(R.string.Unavailable));
+                    valueTextView.setText(vlessPrefix + getString(R.string.Unavailable));
                     colorKey = Theme.key_text_RedRegular;
                 }
             }
@@ -628,6 +637,18 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 updateRows(true);
             } else if (actualPosition == proxyDisableRow) {
                 showProxyDisableDialog();
+            } else if (actualPosition == vlessStrictRow) {
+                boolean next = !ProxySettings.isVlessStrictMode();
+                ProxySettings.setVlessStrictMode(next);
+                ((TextCheckCell) view).setChecked(next);
+                reapplyCurrentProxySettings();
+            } else if (actualPosition == vlessImportRow) {
+                VlessUiHelper.showBatchImportDialog(this, () -> {
+                    reloadSettingsFromPreferences();
+                    updateRows(true);
+                });
+            } else if (actualPosition == vlessDiagRow) {
+                VlessUiHelper.showDiagnosticsDialog(getParentActivity());
             } else if (actualPosition >= proxyStartRow && actualPosition < proxyEndRow) {
                 if (!selectedItems.isEmpty()) {
                     listAdapter.toggleSelected(actualPosition);
@@ -1064,6 +1085,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
             rotationTimeoutInfoRow = -1;
         }
         proxyDisableRow = rowCount++;
+        vlessStrictRow = rowCount++;
         proxyDisableShadowRow = rowCount++;
         connectionsHeaderRow = rowCount++;
 
@@ -1096,12 +1118,15 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
             proxyEndRow = -1;
         }
         proxyAddRow = rowCount++;
-        proxyShadowRow = rowCount++;
+        vlessImportRow = rowCount++;
+        vlessDiagRow = rowCount++;
         if (proxyList.size() >= 10) {
             deleteAllRow = rowCount++;
         } else {
             deleteAllRow = -1;
         }
+        vlessInfoRow = rowCount++;
+        proxyShadowRow = rowCount++;
         refreshActionEnabled = isRefreshActionEnabled();
         if (notify && listAdapter != null) {
             listAdapter.notifyDataSetChanged();
@@ -1307,12 +1332,16 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                     ThemeBind.textColor(textCell.getTextView(), Theme.key_windowBackgroundWhiteBlackText);
                     textCell.setBetterLayout(position == proxyDisableRow);
                     if (position == proxyAddRow) {
-                        textCell.setText(getString(R.string.AddProxy), deleteAllRow != -1);
+                        textCell.setText(getString(R.string.AddProxy), true);
+                    } else if (position == vlessImportRow) {
+                        textCell.setText(getString(R.string.VlessBatchImport), true);
+                    } else if (position == vlessDiagRow) {
+                        textCell.setText(getString(R.string.VlessDiagnosticsAndStats), deleteAllRow != -1);
                     } else if (position == deleteAllRow) {
                         ThemeBind.textColor(textCell.getTextView(), Theme.key_text_RedRegular);
                         textCell.setText(getString(R.string.DeleteAllProxies), false);
                     } else if (position == proxyDisableRow) {
-                        textCell.setTextAndValue(getString(R.string.ProxyDisableOn), getProxyDisableValue(), false);
+                        textCell.setTextAndValue(getString(R.string.ProxyDisableOn), getProxyDisableValue(), true);
                     }
                     break;
                 }
@@ -1344,6 +1373,8 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                     TextCheckCell checkCell = (TextCheckCell) holder.itemView;
                     if (position == rotationRow) {
                         checkCell.setTextAndCheck(getString(R.string.UseProxyRotation), SharedConfig.proxyRotationEnabled, SharedConfig.proxyRotationEnabled);
+                    } else if (position == vlessStrictRow) {
+                        checkCell.setTextAndCheck(getString(R.string.VlessStrictMode), ProxySettings.isVlessStrictMode(), false);
                     }
                     break;
                 }
@@ -1357,6 +1388,8 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                     TextInfoPrivacyCell cell = (TextInfoPrivacyCell) holder.itemView;
                     if (position == rotationTimeoutInfoRow) {
                         cell.setText(getString(R.string.ProxyRotationTimeoutInfo));
+                    } else if (position == vlessInfoRow) {
+                        cell.setText(getString(R.string.VlessStrictModeInfo));
                     }
                     break;
                 }
@@ -1437,7 +1470,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
             int position = holder.getAdapterPosition();
-            return position == useProxyRow || position == proxyDisableRow || position == rotationRow || position == proxyAddRow || position == deleteAllRow || position >= proxyStartRow && position < proxyEndRow;
+            return position == useProxyRow || position == proxyDisableRow || position == vlessStrictRow || position == rotationRow || position == proxyAddRow || position == vlessImportRow || position == vlessDiagRow || position == deleteAllRow || position >= proxyStartRow && position < proxyEndRow;
         }
 
         @Override
@@ -1511,6 +1544,14 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 return -10;
             } else if (position == rotationTimeoutInfoRow) {
                 return -11;
+            } else if (position == vlessStrictRow) {
+                return -18;
+            } else if (position == vlessImportRow) {
+                return -19;
+            } else if (position == vlessDiagRow) {
+                return -20;
+            } else if (position == vlessInfoRow) {
+                return -21;
             } else if (position >= proxyStartRow && position < proxyEndRow) {
                 return proxyList.get(position - proxyStartRow).hashCode();
             } else {
@@ -1522,11 +1563,11 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         public int getItemViewType(int position) {
             if (position == useProxyShadowRow || position == proxyDisableShadowRow || position == proxyShadowRow) {
                 return VIEW_TYPE_SHADOW;
-            } else if (position == proxyAddRow || position == deleteAllRow || position == proxyDisableRow) {
+            } else if (position == proxyAddRow || position == vlessImportRow || position == vlessDiagRow || position == deleteAllRow || position == proxyDisableRow) {
                 return VIEW_TYPE_TEXT_SETTING;
             } else if (position == useProxyRow) {
                 return VIEW_TYPE_PROXY_MAIN_CHECK;
-            } else if (position == rotationRow) {
+            } else if (position == rotationRow || position == vlessStrictRow) {
                 return VIEW_TYPE_TEXT_CHECK;
             } else if (position == connectionsHeaderRow || position == mainHeaderRow) {
                 return VIEW_TYPE_HEADER;

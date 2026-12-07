@@ -31,6 +31,7 @@
 #include "BuffersStorage.h"
 #include "Connection.h"
 #include "TLSHello.h"
+#include "VlessTransport.h"
 #include <random>
 
 #ifndef EPOLLRDHUP
@@ -47,6 +48,12 @@ ConnectionSocket::ConnectionSocket(int32_t instance) {
 }
 
 ConnectionSocket::~ConnectionSocket() {
+    if (vlessChannel != nullptr) {
+        vlessChannel->closeFromOwner();
+        vlessChannel.reset();
+    }
+    vlessActive = false;
+    useVless = false;
     if (outgoingByteStream != nullptr) {
         delete outgoingByteStream;
         outgoingByteStream = nullptr;
@@ -77,6 +84,40 @@ void ConnectionSocket::openConnection(std::string address, uint16_t port, std::s
 
     memset(&socketAddress, 0, sizeof(sockaddr_in));
     memset(&socketAddress6, 0, sizeof(sockaddr_in6));
+
+    ConnectionsManager &mgr = ConnectionsManager::getInstance(instanceNum);
+    std::string activeVlessConfig;
+    bool vlessStrictRequired = false;
+    if (!overrideVlessConfig.empty()) {
+        activeVlessConfig = overrideVlessConfig;
+        vlessStrictRequired = true;
+    } else if (overrideProxyAddress.empty() && mgr.proxyVlessEnabled) {
+        activeVlessConfig = mgr.proxyVlessConfig;
+        vlessStrictRequired = mgr.proxyVlessStrict;
+    }
+
+    if (vlessStrictRequired || !activeVlessConfig.empty()) {
+        if (activeVlessConfig.empty() || address.empty() || port == 0) {
+            if (LOGS_ENABLED) DEBUG_E("connection(%p) VLESS strict mode rejects empty config/target", this);
+            closeSocket(1, -1);
+            return;
+        }
+        useVless = true;
+        vlessActive = true;
+        vlessReading = false;
+        vlessNeedsFlush = false;
+        vlessFlushing = false;
+        onConnectedSent = false;
+        proxyAuthState = 0;
+        lastEventTime = mgr.getCurrentTimeMonotonicMillis();
+        if (LOGS_ENABLED) DEBUG_D("connection(%p) connecting via in-process VLESS to %s:%hu", this, address.c_str(), port);
+        vlessChannel = VlessTransport::connectAsync(instanceNum, this, address, port, activeVlessConfig, 12000);
+        if (vlessChannel == nullptr) {
+            if (LOGS_ENABLED) DEBUG_E("connection(%p) VlessTransport::connectAsync returned null", this);
+            closeSocket(1, -1);
+        }
+        return;
+    }
 
     std::string *proxyAddress = &overrideProxyAddress;
     std::string *proxySecret = &overrideProxySecret;
@@ -260,6 +301,15 @@ int32_t ConnectionSocket::checkSocketError(int32_t *error) {
 void ConnectionSocket::closeSocket(int32_t reason, int32_t error) {
     lastEventTime = ConnectionsManager::getInstance(instanceNum).getCurrentTimeMonotonicMillis();
     ConnectionsManager::getInstance(instanceNum).detachConnection(this);
+    if (vlessChannel != nullptr) {
+        vlessChannel->closeFromOwner();
+        vlessChannel.reset();
+    }
+    useVless = false;
+    vlessActive = false;
+    vlessReading = false;
+    vlessNeedsFlush = false;
+    vlessFlushing = false;
     if (socketFd >= 0) {
         epoll_ctl(ConnectionsManager::getInstance(instanceNum).epolFd, EPOLL_CTL_DEL, socketFd, nullptr);
         if (close(socketFd) != 0) {
@@ -680,6 +730,14 @@ void ConnectionSocket::writeBuffer(NativeByteBuffer *buffer) {
 }
 
 void ConnectionSocket::adjustWriteOp() {
+    if (useVless) {
+        if (!vlessReading) {
+            flushVlessWrites();
+        } else {
+            vlessNeedsFlush = true;
+        }
+        return;
+    }
     if (!waitingForHostResolve.empty()) {
         adjustWriteOpAfterResolve = true;
         return;
@@ -727,6 +785,9 @@ void ConnectionSocket::resetLastEventTime() {
 }
 
 bool ConnectionSocket::isDisconnected() {
+    if (useVless) {
+        return !vlessActive;
+    }
     return socketFd < 0;
 }
 
@@ -740,6 +801,118 @@ void ConnectionSocket::setOverrideProxy(std::string address, uint16_t port, std:
     overrideProxyUser = username;
     overrideProxyPassword = password;
     overrideProxySecret = secret;
+    overrideVlessConfig.clear();
+}
+
+void ConnectionSocket::setOverrideVlessConfig(std::string vlessConfigJson) {
+    overrideProxyAddress.clear();
+    overrideProxyPort = 1080;
+    overrideProxyUser.clear();
+    overrideProxyPassword.clear();
+    overrideProxySecret.clear();
+    overrideVlessConfig = std::move(vlessConfigJson);
+}
+
+void ConnectionSocket::flushVlessWrites() {
+    if (vlessFlushing || !useVless || !vlessActive || vlessChannel == nullptr || !vlessChannel->isConnected() || !onConnectedSent) {
+        return;
+    }
+    vlessFlushing = true;
+    while (useVless && vlessActive && vlessChannel != nullptr && outgoingByteStream->hasData()) {
+        NativeByteBuffer *buffer = ConnectionsManager::getInstance(instanceNum).networkBuffer;
+        buffer->clear();
+        outgoingByteStream->get(buffer);
+        buffer->flip();
+        uint32_t remaining = buffer->remaining();
+        if (remaining == 0) {
+            break;
+        }
+        int32_t sentLength = vlessChannel->writeNonBlocking(buffer->bytes(), (int32_t) remaining);
+        if (sentLength == VLESS_ERR_WOULD_BLOCK) {
+            break;
+        }
+        if (sentLength < 0) {
+            if (LOGS_ENABLED) DEBUG_E("connection(%p) VLESS write failed (%d)", this, sentLength);
+            vlessFlushing = false;
+            closeSocket(1, -1);
+            return;
+        }
+        if (sentLength > 0) {
+            lastEventTime = ConnectionsManager::getInstance(instanceNum).getCurrentTimeMonotonicMillis();
+            if (ConnectionsManager::getInstance(instanceNum).delegate != nullptr) {
+                ConnectionsManager::getInstance(instanceNum).delegate->onBytesSent((int32_t) sentLength, currentNetworkType, instanceNum);
+            }
+            outgoingByteStream->discard((uint32_t) sentLength);
+        } else {
+            break;
+        }
+    }
+    vlessFlushing = false;
+}
+
+void ConnectionSocket::onVlessEvents(uint32_t events) {
+    if (!useVless || !vlessActive || vlessChannel == nullptr) {
+        return;
+    }
+    if ((events & VLESS_EVENT_CONNECTED) && !onConnectedSent) {
+        lastEventTime = ConnectionsManager::getInstance(instanceNum).getCurrentTimeMonotonicMillis();
+        if (LOGS_ENABLED) DEBUG_D("connection(%p) VLESS connected", this);
+        onConnectedSent = true;
+        onConnected();
+        if (!vlessActive || vlessChannel == nullptr) {
+            return;
+        }
+    }
+    if (events & VLESS_EVENT_READABLE) {
+        vlessReading = true;
+        NativeByteBuffer *buffer = ConnectionsManager::getInstance(instanceNum).networkBuffer;
+        while (vlessActive && vlessChannel != nullptr) {
+            buffer->rewind();
+            int32_t readCount = vlessChannel->readNonBlocking(buffer->bytes(), READ_BUFFER_SIZE);
+            if (readCount == VLESS_ERR_WOULD_BLOCK) {
+                break;
+            }
+            if (readCount == VLESS_ERR_EOF) {
+                vlessReading = false;
+                if (LOGS_ENABLED) DEBUG_D("connection(%p) VLESS EOF", this);
+                closeSocket(1, 0);
+                return;
+            }
+            if (readCount <= 0) {
+                vlessReading = false;
+                if (LOGS_ENABLED) DEBUG_E("connection(%p) VLESS read failed (%d)", this, readCount);
+                closeSocket(1, -1);
+                return;
+            }
+            buffer->limit((uint32_t) readCount);
+            lastEventTime = ConnectionsManager::getInstance(instanceNum).getCurrentTimeMonotonicMillis();
+            if (ConnectionsManager::getInstance(instanceNum).delegate != nullptr) {
+                ConnectionsManager::getInstance(instanceNum).delegate->onBytesReceived((int32_t) readCount, currentNetworkType, instanceNum);
+            }
+            onReceivedData(buffer);
+        }
+        vlessReading = false;
+    }
+    if (!vlessActive || vlessChannel == nullptr) {
+        return;
+    }
+    if ((events & (VLESS_EVENT_WRITABLE | VLESS_EVENT_CONNECTED)) || vlessNeedsFlush) {
+        vlessNeedsFlush = false;
+        flushVlessWrites();
+        if (!vlessActive || vlessChannel == nullptr) {
+            return;
+        }
+    }
+    if (events & VLESS_EVENT_EOF) {
+        if (LOGS_ENABLED) DEBUG_D("connection(%p) VLESS stream closed by peer", this);
+        closeSocket(1, 0);
+        return;
+    }
+    if (events & VLESS_EVENT_ERROR) {
+        if (LOGS_ENABLED) DEBUG_E("connection(%p) VLESS stream error: %s", this, vlessChannel->getLastError().c_str());
+        closeSocket(1, -1);
+        return;
+    }
 }
 
 void ConnectionSocket::onHostNameResolved(std::string host, std::string ip, bool ipv6) {

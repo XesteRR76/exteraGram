@@ -46,6 +46,7 @@ import org.telegram.messenger.FileUploadOperation;
 import org.telegram.messenger.KeepAliveJob;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NativeLoader;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.PushListenerController;
 import org.telegram.messenger.SharedConfig;
@@ -751,7 +752,9 @@ public class ConnectionsManager extends BaseController {
         final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
         final ProxySettings proxySettings = ProxySettings.fromSharedPreferences(preferences);
         if (preferences.getBoolean("proxy_enabled", false) && proxySettings.isValid()) {
-            if (proxySettings.getType() == ProxySettings.Type.WEB) {
+            if (proxySettings.getType() == ProxySettings.Type.VLESS) {
+                native_setVlessProxySettings(currentAccount, proxySettings.getVlessConfig(), ProxySettings.isVlessStrictMode());
+            } else if (proxySettings.getType() == ProxySettings.Type.WEB) {
                 int localPort = WebProxyTransport.start(proxySettings.getAddress(), proxySettings.getSecret());
                 native_setProxySettings(currentAccount, "127.0.0.1", localPort != 0 ? localPort : 9, "", "",
                         proxySettings.getSecret());
@@ -851,6 +854,9 @@ public class ConnectionsManager extends BaseController {
     public long checkProxy(ProxySettings settings, RequestTimeDelegate requestTimeDelegate) {
         if (settings == null || !settings.isValid()) {
             return 0;
+        }
+        if (settings.getType() == ProxySettings.Type.VLESS) {
+            return native_checkVlessProxy(currentAccount, settings.getVlessConfig(), requestTimeDelegate);
         }
         if (settings.getType() == ProxySettings.Type.WEB) {
             WebProxyConnectionTester.getInstance().checkProxy(settings, requestTimeDelegate, this::checkWebProxyInternal);
@@ -1092,7 +1098,11 @@ public class ConnectionsManager extends BaseController {
 
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             if (enabled && settings != null && settings.isValid()) {
-                native_setProxySettings(a, address, port, username, password, secret);
+                if (settings.getType() == ProxySettings.Type.VLESS) {
+                    native_setVlessProxySettings(a, settings.getVlessConfig(), ProxySettings.isVlessStrictMode());
+                } else {
+                    native_setProxySettings(a, address, port, username, password, secret);
+                }
             } else {
                 native_setProxySettings(a, "", 1080, "", "", "");
             }
@@ -1127,6 +1137,7 @@ public class ConnectionsManager extends BaseController {
     public static native void native_setUserId(int currentAccount, long id);
     public static native void native_init(int currentAccount, int version, int layer, int apiId, String deviceModel, String systemVersion, String appVersion, String langCode, String systemLangCode, String configPath, String logPath, String regId, String cFingerprint, String installer, String packageId, int timezoneOffset, long userId, boolean userPremium, boolean enablePushConnection, boolean hasNetwork, int networkType, int performanceClass);
     public static native void native_setProxySettings(int currentAccount, String address, int port, String username, String password, String secret);
+    public static native void native_setVlessProxySettings(int currentAccount, String vlessConfigJson, boolean strictMode);
     public static native void native_setLangCode(int currentAccount, String langCode);
     public static native void native_setRegId(int currentAccount, String regId);
     public static native void native_setSystemLangCode(int currentAccount, String langCode);
@@ -1134,6 +1145,99 @@ public class ConnectionsManager extends BaseController {
     public static native void native_setPushConnectionEnabled(int currentAccount, boolean value);
     public static native void native_applyDnsConfig(int currentAccount, long address, String phone, int date);
     public static native long native_checkProxy(int currentAccount, String address, int port, String username, String password, String secret, RequestTimeDelegate requestTimeDelegate);
+    public static native long native_checkVlessProxy(int currentAccount, String vlessConfigJson, RequestTimeDelegate requestTimeDelegate);
+    public static native int native_vlessSetDnsServers(String csvServers);
+    public static native String[] native_vlessValidateConfig(String input);
+    public static native String[] native_vlessParseLink(String input);
+    public static native String[] native_vlessBuildLink(String profileJson);
+    public static native String native_vlessProbe(String configInput, String targetHost, int targetPort, int timeoutMs);
+    public static native String native_vlessGetStats();
+    public static native String native_vlessGetLogs();
+    public static native String native_vlessGetVersion();
+
+    private static void ensureVlessNativeLoaded() {
+        if (!NativeLoader.nativeLoaded && ApplicationLoader.applicationContext != null) {
+            NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
+        }
+    }
+
+    public static String[] vlessValidateConfig(String input) {
+        ensureVlessNativeLoaded();
+        if (!NativeLoader.nativeLoaded || input == null) {
+            return new String[]{"", "native library not loaded"};
+        }
+        return native_vlessValidateConfig(input);
+    }
+
+    public static String[] vlessParseLink(String input) {
+        ensureVlessNativeLoaded();
+        if (!NativeLoader.nativeLoaded || input == null) {
+            return new String[]{"", "native library not loaded"};
+        }
+        return native_vlessParseLink(input);
+    }
+
+    public static String[] vlessBuildLink(String profileJson) {
+        ensureVlessNativeLoaded();
+        if (!NativeLoader.nativeLoaded || profileJson == null) {
+            return new String[]{"", "native library not loaded"};
+        }
+        return native_vlessBuildLink(profileJson);
+    }
+
+    public static String vlessProbe(String configInput, String targetHost, int targetPort, int timeoutMs) {
+        ensureVlessNativeLoaded();
+        if (!NativeLoader.nativeLoaded || configInput == null) {
+            return "";
+        }
+        return native_vlessProbe(configInput, targetHost != null ? targetHost : "", targetPort, timeoutMs);
+    }
+
+    public static String vlessGetStats() {
+        ensureVlessNativeLoaded();
+        return NativeLoader.nativeLoaded ? native_vlessGetStats() : "{}";
+    }
+
+    public static String vlessGetLogs() {
+        ensureVlessNativeLoaded();
+        return NativeLoader.nativeLoaded ? native_vlessGetLogs() : "";
+    }
+
+    public static String vlessGetVersion() {
+        ensureVlessNativeLoaded();
+        return NativeLoader.nativeLoaded ? native_vlessGetVersion() : "";
+    }
+
+    public static void updateSystemDnsForVless(android.net.LinkProperties linkProperties) {
+        if (!NativeLoader.nativeLoaded) {
+            return;
+        }
+        try {
+            if (linkProperties == null) {
+                return;
+            }
+            List<java.net.InetAddress> dnsList = linkProperties.getDnsServers();
+            if (dnsList == null || dnsList.isEmpty()) {
+                return;
+            }
+            StringBuilder csv = new StringBuilder();
+            for (java.net.InetAddress addr : dnsList) {
+                if (addr == null) continue;
+                String host = addr.getHostAddress();
+                if (TextUtils.isEmpty(host)) continue;
+                int zone = host.indexOf('%');
+                if (zone > 0) {
+                    host = host.substring(0, zone);
+                }
+                if (csv.length() > 0) csv.append(',');
+                csv.append(host);
+            }
+            if (csv.length() > 0) {
+                native_vlessSetDnsServers(csv.toString());
+            }
+        } catch (Throwable ignore) {
+        }
+    }
     public static native void native_onHostNameResolved(String host, long address, String ip);
     public static native void native_discardConnection(int currentAccount, int datacenterId, int connectionType);
     public static native void native_failNotRunningRequest(int currentAccount, int token);

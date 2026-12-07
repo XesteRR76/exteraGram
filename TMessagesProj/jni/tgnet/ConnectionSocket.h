@@ -11,7 +11,10 @@
 
 #include <sys/epoll.h>
 #include <netinet/in.h>
+#include <memory>
 #include <string>
+
+class VlessChannel;
 
 class NativeByteBuffer;
 class ConnectionsManager;
@@ -33,6 +36,7 @@ public:
     bool isDisconnected();
     void dropConnection();
     void setOverrideProxy(std::string address, uint16_t port, std::string username, std::string password, std::string secret);
+    void setOverrideVlessConfig(std::string vlessConfigJson);
     void onHostNameResolved(std::string host, std::string ip, bool ipv6);
 
 protected:
@@ -50,6 +54,7 @@ protected:
     std::string overrideProxyPassword = "";
     std::string overrideProxyAddress = "";
     std::string overrideProxySecret = "";
+    std::string overrideVlessConfig = "";
     uint16_t overrideProxyPort = 1080;
 
 private:
@@ -82,6 +87,16 @@ private:
 
     uint8_t proxyAuthState;
 
+    bool useVless = false;
+    bool vlessActive = false;
+    bool vlessReading = false;
+    bool vlessNeedsFlush = false;
+    bool vlessFlushing = false;
+    std::shared_ptr<VlessChannel> vlessChannel;
+
+    void onVlessEvents(uint32_t events);
+    void flushVlessWrites();
+
     int32_t checkSocketError(int32_t *error);
     void closeSocket(int32_t reason, int32_t error);
     void openConnectionInternal(bool ipv6);
@@ -90,6 +105,7 @@ private:
     friend class EventObject;
     friend class ConnectionsManager;
     friend class Connection;
+    friend class VlessChannel;
 };
 
 #endif

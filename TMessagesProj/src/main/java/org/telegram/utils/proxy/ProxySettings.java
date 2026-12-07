@@ -7,7 +7,12 @@ import android.util.Base64;
 
 import androidx.annotation.NonNull;
 
+import com.exteragram.messenger.proxy.VlessKeystoreHelper;
+import com.exteragram.messenger.proxy.VlessProfile;
+
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.MessagesController;
+import org.telegram.tgnet.ConnectionsManager;
 
 import java.io.UnsupportedEncodingException;
 import java.net.IDN;
@@ -27,7 +32,8 @@ public final class ProxySettings {
     public enum Type {
         SOCKS5,
         MTPROTO,
-        WEB
+        WEB,
+        VLESS
     }
 
     private final @NonNull Type type;
@@ -36,26 +42,41 @@ public final class ProxySettings {
     private final @NonNull String user;
     private final @NonNull String password;
     private final @NonNull String secret;
+    private final @NonNull String vlessConfig;
 
     private ProxySettings(Builder builder) {
         this.type = builder.type;
         this.address = builder.address;
 
-        if (type == Type.WEB) {
+        if (type == Type.VLESS) {
+            secret = "";
+            user = "";
+            password = "";
+            vlessConfig = builder.vlessConfig;
+            if (TextUtils.isEmpty(this.address) && !TextUtils.isEmpty(vlessConfig)) {
+                VlessProfile prof = VlessProfile.fromJson(vlessConfig);
+                port = prof.getPort();
+            } else {
+                port = builder.port;
+            }
+        } else if (type == Type.WEB) {
             secret = builder.secret;
             port = 0;
             user = "";
             password = "";
+            vlessConfig = "";
         } else if (type == Type.MTPROTO) {
             secret = builder.secret;
             port = builder.port;
             user = "";
             password = "";
+            vlessConfig = "";
         } else if (type == Type.SOCKS5) {
             secret = "";
             port = builder.port;
             user = builder.user;
             password = builder.password;
+            vlessConfig = "";
         } else {
             throw new IllegalArgumentException();
         }
@@ -90,7 +111,15 @@ public final class ProxySettings {
         return secret;
     }
 
+    @NonNull
+    public String getVlessConfig() {
+        return vlessConfig;
+    }
+
     public boolean isValid() {
+        if (type == Type.VLESS) {
+            return !TextUtils.isEmpty(address) && port > 0 && port <= 65535 && !TextUtils.isEmpty(vlessConfig);
+        }
         if (TextUtils.isEmpty(address)) {
             return false;
         }
@@ -99,7 +128,19 @@ public final class ProxySettings {
                 : port > 0;
     }
 
+    public static boolean isVlessStrictMode() {
+        return MessagesController.getGlobalMainSettings().getBoolean("vless_strict_mode", true);
+    }
+
+    public static void setVlessStrictMode(boolean enabled) {
+        MessagesController.getGlobalMainSettings().edit().putBoolean("vless_strict_mode", enabled).apply();
+    }
+
     public String getLink() {
+        if (type == Type.VLESS) {
+            String[] res = ConnectionsManager.vlessBuildLink(vlessConfig);
+            return res != null && res.length > 0 && !TextUtils.isEmpty(res[0]) ? res[0] : "";
+        }
         StringBuilder url;
         switch (type) {
             case MTPROTO:
@@ -150,12 +191,13 @@ public final class ProxySettings {
                 && Objects.equals(address, that.address)
                 && Objects.equals(user, that.user)
                 && Objects.equals(password, that.password)
-                && Objects.equals(secret, that.secret);
+                && Objects.equals(secret, that.secret)
+                && Objects.equals(vlessConfig, that.vlessConfig);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(type, address, port, user, password, secret);
+        return Objects.hash(type, address, port, user, password, secret, vlessConfig);
     }
 
     public static Builder builder() {
@@ -171,12 +213,15 @@ public final class ProxySettings {
         final ProxySettings.Type proxyType = ProxySettings.intToType(preferences.getInt("proxy_type", ProxySettings.typeToInt(TextUtils.isEmpty(proxySecret)
                 ? ProxySettings.Type.SOCKS5
                 : ProxySettings.Type.MTPROTO)));
+        final String encryptedVless = proxyType == Type.VLESS ? preferences.getString("proxy_vless_config", "") : "";
+        final String vlessJson = proxyType == Type.VLESS ? VlessKeystoreHelper.decrypt(encryptedVless) : "";
 
         return builder()
                 .setAddress(proxyAddress)
                 .setUser(proxyUsername)
                 .setPassword(proxyPassword)
                 .setSecret(proxySecret)
+                .setVlessConfig(vlessJson)
                 .setPort(proxyPort)
                 .setType(proxyType)
                 .build();
@@ -189,6 +234,7 @@ public final class ProxySettings {
             case SOCKS5:
                 editor.putInt("proxy_port", port);
                 editor.remove("proxy_secret");
+                editor.remove("proxy_vless_config");
                 if (TextUtils.isEmpty(password)) {
                     editor.remove("proxy_pass");
                 } else {
@@ -205,14 +251,49 @@ public final class ProxySettings {
                 editor.putInt("proxy_port", port);
                 editor.remove("proxy_pass");
                 editor.remove("proxy_user");
+                editor.remove("proxy_vless_config");
                 break;
             case WEB:
                 editor.putString("proxy_secret", secret);
                 editor.remove("proxy_port");
                 editor.remove("proxy_pass");
                 editor.remove("proxy_user");
+                editor.remove("proxy_vless_config");
+                break;
+            case VLESS:
+                editor.putInt("proxy_port", port);
+                editor.putString("proxy_vless_config", VlessKeystoreHelper.encrypt(vlessConfig));
+                editor.remove("proxy_secret");
+                editor.remove("proxy_pass");
+                editor.remove("proxy_user");
                 break;
         }
+    }
+
+    public static ProxySettings fromVlessInput(String input, String[] outError) {
+        if (TextUtils.isEmpty(input)) {
+            if (outError != null && outError.length > 0) outError[0] = "Empty VLESS config";
+            return null;
+        }
+        String trimmed = input.trim();
+        String[] res = trimmed.startsWith("{")
+                ? ConnectionsManager.vlessValidateConfig(trimmed)
+                : ConnectionsManager.vlessParseLink(trimmed);
+        String json = res != null && res.length > 0 ? res[0] : "";
+        String err = res != null && res.length > 1 ? res[1] : "";
+        if (outError != null && outError.length > 0) {
+            outError[0] = err;
+        }
+        if (!TextUtils.isEmpty(err) || TextUtils.isEmpty(json)) {
+            return null;
+        }
+        VlessProfile prof = VlessProfile.fromJson(json);
+        return builder()
+                .setType(Type.VLESS)
+                .setAddress(prof.getAddress())
+                .setPort(prof.getPort())
+                .setVlessConfig(json)
+                .build();
     }
 
     public static ProxySettings fromUri(Uri uri) {
@@ -224,6 +305,9 @@ public final class ProxySettings {
             String scheme = uri.getScheme();
             if (scheme == null) {
                 return null;
+            }
+            if (scheme.equalsIgnoreCase("vless")) {
+                return fromVlessInput(uri.toString(), null);
             }
 
             Type type;
@@ -327,6 +411,7 @@ public final class ProxySettings {
         private @NonNull String user = "";
         private @NonNull String password = "";
         private @NonNull String secret = "";
+        private @NonNull String vlessConfig = "";
 
         private Builder() {
         }
@@ -361,8 +446,21 @@ public final class ProxySettings {
             return this;
         }
 
+        public Builder setVlessConfig(String vlessConfig) {
+            this.vlessConfig = vlessConfig != null ? vlessConfig : "";
+            return this;
+        }
+
         public ProxySettings build() {
-            if (type == Type.WEB) {
+            if (type == Type.VLESS && !TextUtils.isEmpty(vlessConfig)) {
+                VlessProfile prof = VlessProfile.fromJson(vlessConfig);
+                if (TextUtils.isEmpty(address) && !TextUtils.isEmpty(prof.getAddress())) {
+                    address = prof.getAddress();
+                }
+                if (port <= 0 && prof.getPort() > 0) {
+                    port = prof.getPort();
+                }
+            } else if (type == Type.WEB) {
                 address = normalizeWebAddress(address);
                 if (hasWebProxyPath(address)) {
                     final String decodedSecret = decodeMarkedWebProxySecret(secret);
@@ -523,6 +621,8 @@ public final class ProxySettings {
                 return 1;
             case WEB:
                 return 2;
+            case VLESS:
+                return 3;
         }
         return 0;
     }
@@ -535,6 +635,8 @@ public final class ProxySettings {
                 return Type.MTPROTO;
             case 2:
                 return Type.WEB;
+            case 3:
+                return Type.VLESS;
         }
         return Type.SOCKS5;
     }

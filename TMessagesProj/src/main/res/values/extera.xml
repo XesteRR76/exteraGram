@@ -12,8 +12,8 @@
 -->
 
 <resources>
-    <string name="exteraAppName" translatable="false">exteraGram</string>
-    <string name="Preferences">exteraGram Preferences</string>
+    <string name="exteraAppName" translatable="false">VlessGram</string>
+    <string name="Preferences">VlessGram Preferences</string>
 
     <!-- Main Menu -->
     <string name="Links">Links</string>
@@ -1460,4 +1460,41 @@
     <string name="MessageExportStickerToSavedMessages">Sticker sent to **Saved Messages**.</string>
     <string name="MessageExportStickerToUser">Sticker sent to **%1$s**.</string>
     <string name="MessageExportStickerToChats">Sticker sent to **%1$s**.</string>
+
+    <!-- VLESS / VlessGram -->
+    <string name="UseProxyVless">VLESS (Embedded Xray-core)</string>
+    <string name="VlessStrictMode">VLESS Strict Mode (No Direct Fallback)</string>
+    <string name="VlessStrictModeInfo">Blocks direct fallback if the VLESS connection fails. Calls (WebRTC), FCM push, and WebView Mini Apps do not traverse VLESS natively on Android.</string>
+    <string name="VlessStrictAndScopeNotice">Strict Mode: blocks direct fallback on error. Note: WebRTC calls, FCM push, and external WebView traffic are not tunneled through VLESS on Android (no local proxy or VPNService is created).</string>
+    <string name="VlessPasteLinkOrBatch">Paste vless:// or batch from clipboard</string>
+    <string name="VlessImportJson">Import vless:// link or Xray JSON</string>
+    <string name="VlessScanQr">Scan QR code (Camera / Gallery)</string>
+    <string name="VlessBatchImport">Batch Import VLESS</string>
+    <string name="VlessBatchImportHint">Paste one or more vless:// URIs per line or an Xray JSON outbound configuration</string>
+    <string name="VlessBatchResult">Imported %1$d VLESS profiles (%2$d failed)</string>
+    <string name="VlessClipboardEmpty">Clipboard does not contain text</string>
+    <string name="VlessUuid">UUID</string>
+    <string name="VlessEncryption">Encryption (none)</string>
+    <string name="VlessTransport">Transport</string>
+    <string name="VlessSecurity">Security</string>
+    <string name="VlessFlow">Flow</string>
+    <string name="VlessFlowNone">None</string>
+    <string name="VlessXhttpMode">XHTTP Mode</string>
+    <string name="VlessXhttpHost">XHTTP Host</string>
+    <string name="VlessXhttpPath">XHTTP Path</string>
+    <string name="VlessXhttpExtra">XHTTP Extra JSON</string>
+    <string name="VlessSni">SNI (Server Name)</string>
+    <string name="VlessFingerprintPreset">uTLS Fingerprint Preset</string>
+    <string name="VlessFingerprint">Fingerprint (fp)</string>
+    <string name="VlessFingerprintNone">None</string>
+    <string name="VlessAlpn">ALPN (comma-separated)</string>
+    <string name="VlessPinnedCert">Pinned Cert SHA-256 (pcs)</string>
+    <string name="VlessVerifyCertName">Verify Cert Name (vcn)</string>
+    <string name="VlessRealityPbk">REALITY Public Key (pbk)</string>
+    <string name="VlessRealitySid">REALITY Short ID (sid)</string>
+    <string name="VlessRealitySpx">REALITY SpiderX (spx)</string>
+    <string name="VlessErrInvalidExtraJson">Invalid JSON in XHTTP extra field</string>
+    <string name="VlessTestThreeStage">Test Connection (TCP / Xray / MTProto)</string>
+    <string name="VlessDiagnosticsAndStats">VLESS Stats &amp; Diagnostics</string>
+    <string name="VlessAttribution">Based on exteraGram (exteraSquad/exteraGram) + Xray-core</string>
 </resources>

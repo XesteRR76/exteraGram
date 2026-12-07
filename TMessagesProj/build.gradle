@@ -5,8 +5,6 @@ plugins {
     id 'com.chaquo.python'
     id 'org.jetbrains.kotlin.plugin.serialization'
     id 'com.google.devtools.ksp'
-    id 'com.google.gms.google-services'
-    id 'com.google.firebase.crashlytics'
     id 'androidx.baselineprofile'
     id 'idea'
     id 'org.telegram.build-plugin'
@@ -48,8 +46,12 @@ configurations.implementation {
     exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
 }
 
-apply plugin: 'com.google.gms.google-services'
-apply plugin: 'com.google.firebase.crashlytics'
+def hasMatchingGoogleServices = file("google-services.json").exists() &&
+        file("google-services.json").getText("UTF-8").contains("\"${APP_PACKAGE}\"")
+if (hasMatchingGoogleServices) {
+    apply plugin: 'com.google.gms.google-services'
+    apply plugin: 'com.google.firebase.crashlytics'
+}
 apply plugin: 'androidx.baselineprofile'
 
 def isPmBuild = "false"
@@ -107,12 +109,23 @@ android {
         }
 
         // Obtain your own keys at: https://core.telegram.org/api/obtaining_api_id
-        buildConfigField 'int', 'APP_ID', localProperties.getProperty("APP_ID")
-        buildConfigField 'String', 'APP_HASH', localProperties.getProperty("APP_HASH")
+        def appIdProp = localProperties.getProperty("APP_ID") ?: System.getenv("TELEGRAM_API_ID")
+        def appHashProp = localProperties.getProperty("APP_HASH") ?: System.getenv("TELEGRAM_API_HASH")
+        def mapsApiProp = localProperties.getProperty("MAPS_V2_API") ?: System.getenv("MAPS_V2_API") ?: "\"\""
+        def allowPlaceholderKeys = (findProperty("ALLOW_PLACEHOLDER_API_KEYS") ?: System.getenv("ALLOW_PLACEHOLDER_API_KEYS")) == "true"
+        if (!appIdProp || !appHashProp) {
+            if (allowPlaceholderKeys) {
+                logger.warn("VLESSGRAM BUILD WARNING: Using placeholder APP_ID/APP_HASH because TELEGRAM_API_ID / TELEGRAM_API_HASH are not configured.")
+                appIdProp = appIdProp ?: "0"
+                appHashProp = appHashProp ?: "\"\""
+            }
+        }
+        buildConfigField 'int', 'APP_ID', (appIdProp ?: "0")
+        buildConfigField 'String', 'APP_HASH', (appHashProp ? (appHashProp.startsWith("\"") ? appHashProp : "\"${appHashProp}\"") : "\"\"")
         buildConfigField 'boolean', 'DEBUG_PRIVATE_VERSION', 'false'
 
         // Google Console: https://console.cloud.google.com/google/maps-apis/credentials
-        resValue 'string', 'MAPS_V2_API', localProperties.getProperty("MAPS_V2_API")
+        resValue 'string', 'MAPS_V2_API', mapsApiProp
 
         vectorDrawables.generatedDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi']
         multiDexEnabled = true
@@ -156,12 +169,23 @@ android {
         }
     }
 
+    def releaseKeystoreFile = file("config/release.jks").exists() ? file("config/release.jks") : file("config/exteraGram.jks")
+    def ksStorePass = localProperties.getProperty("SIGNING_KEY_STORE_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    def ksAlias = localProperties.getProperty("SIGNING_KEY_ALIAS") ?: System.getenv("ANDROID_KEY_ALIAS")
+    def ksKeyPass = localProperties.getProperty("SIGNING_KEY_PASSWORD") ?: System.getenv("ANDROID_KEY_PASSWORD")
+    def hasReleaseSigning = releaseKeystoreFile.exists() &&
+            ksStorePass != null && !ksStorePass.trim().isEmpty() &&
+            ksAlias != null && !ksAlias.trim().isEmpty() &&
+            ksKeyPass != null && !ksKeyPass.trim().isEmpty()
+
     signingConfigs {
         release {
-            storeFile file("config/exteraGram.jks")
-            storePassword localProperties.getProperty("SIGNING_KEY_STORE_PASSWORD")
-            keyAlias localProperties.getProperty("SIGNING_KEY_ALIAS")
-            keyPassword localProperties.getProperty("SIGNING_KEY_PASSWORD")
+            if (hasReleaseSigning) {
+                storeFile releaseKeystoreFile
+                storePassword ksStorePass
+                keyAlias ksAlias
+                keyPassword ksKeyPass
+            }
         }
     }
 
@@ -179,7 +203,7 @@ android {
         debug {
             debuggable false
             jniDebuggable false
-            signingConfig signingConfigs.release
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
             shrinkResources false
             multiDexEnabled true
@@ -192,7 +216,7 @@ android {
 
         release {
             jniDebuggable false
-            signingConfig signingConfigs.release
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
             minifyEnabled true
             shrinkResources true
             multiDexEnabled true
@@ -297,7 +321,7 @@ androidComponents {
         def baseVersionCode = android.defaultConfig.versionCode
 
         variant.outputs.each { output ->
-            output.outputFileName.set("exteraGram-${appTypeFlavorName}-${buildTypePrefix}${abi}-${formattedDate}.apk")
+            output.outputFileName.set("VlessGram-${appTypeFlavorName}-${buildTypePrefix}${abi}-${formattedDate}.apk")
             output.versionCode.set(baseVersionCode * (isPmBuild == "true" ? 100 : 10) + abiVersionCode)
         }
     }

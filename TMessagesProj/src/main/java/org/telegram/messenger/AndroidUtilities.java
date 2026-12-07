@@ -4798,20 +4798,40 @@ public class AndroidUtilities {
             textView.setText(TextUtils.isEmpty(countryName) ? getString(R.string.Unknown) : countryName);
         });
 
-        if (!TextUtils.isEmpty(address)) {
-            tableView.addRow(getString(R.string.UseProxyAddress), address);
-        }
-        if (port != 0) {
-            tableView.addRow(getString(R.string.UseProxyPort), Integer.toString(port));
-        }
-        if (!TextUtils.isEmpty(secret)) {
-            tableView.addRow(getString(R.string.UseProxySecret), secret);
-        }
-        if (!TextUtils.isEmpty(user)) {
-            tableView.addRow(getString(R.string.UseProxyUsername), user);
-        }
-        if (!TextUtils.isEmpty(password)) {
-            tableView.addRow(getString(R.string.UseProxyPassword), password);
+        if (settings.getType() == ProxySettings.Type.VLESS) {
+            com.exteragram.messenger.proxy.VlessProfile prof = com.exteragram.messenger.proxy.VlessProfile.fromJson(settings.getVlessConfig());
+            if (!TextUtils.isEmpty(prof.getName())) {
+                tableView.addRow(getString(R.string.ProxyRename), prof.getName());
+            }
+            if (!TextUtils.isEmpty(address)) {
+                tableView.addRow(getString(R.string.UseProxyAddress), address);
+            }
+            if (port != 0) {
+                tableView.addRow(getString(R.string.UseProxyPort), Integer.toString(port));
+            }
+            tableView.addRow(getString(R.string.VlessUuid), com.exteragram.messenger.proxy.VlessProfile.maskedUuid(prof.getUuid()));
+            if (!TextUtils.isEmpty(prof.getSni())) {
+                tableView.addRow(getString(R.string.VlessSni), prof.getSni());
+            }
+            if (!TextUtils.isEmpty(prof.getFp())) {
+                tableView.addRow(getString(R.string.VlessFingerprint), prof.getFp());
+            }
+        } else {
+            if (!TextUtils.isEmpty(address)) {
+                tableView.addRow(getString(R.string.UseProxyAddress), address);
+            }
+            if (port != 0) {
+                tableView.addRow(getString(R.string.UseProxyPort), Integer.toString(port));
+            }
+            if (!TextUtils.isEmpty(secret)) {
+                tableView.addRow(getString(R.string.UseProxySecret), secret);
+            }
+            if (!TextUtils.isEmpty(user)) {
+                tableView.addRow(getString(R.string.UseProxyUsername), user);
+            }
+            if (!TextUtils.isEmpty(password)) {
+                tableView.addRow(getString(R.string.UseProxyPassword), password);
+            }
         }
         final ButtonSpan.TextViewButtons[] statusTextView = new ButtonSpan.TextViewButtons[1];
         tableView.addRow(getString(R.string.ProxyStatus), "", statusTextView);
@@ -4877,7 +4897,10 @@ public class AndroidUtilities {
             settings.toSharedPreferences(editor);
             editor.commit();
 
-            final SharedConfig.ProxyInfo stored = proxyController.saveProxy(previewProxy, null, null);
+            String vlessName = settings.getType() == ProxySettings.Type.VLESS
+                    ? com.exteragram.messenger.proxy.VlessProfile.fromJson(settings.getVlessConfig()).getName()
+                    : null;
+            final SharedConfig.ProxyInfo stored = proxyController.saveProxy(previewProxy, null, vlessName);
             proxyController.setCurrentProxy(stored);
 
             ConnectionsManager.setProxySettings(true, settings);

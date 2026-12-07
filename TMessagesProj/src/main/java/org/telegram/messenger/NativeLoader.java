@@ -117,6 +117,10 @@ public class NativeLoader {
 
         try {
             try {
+                try {
+                    System.loadLibrary("vlesscore");
+                } catch (Throwable ignore) {
+                }
                 System.loadLibrary(LIB_NAME);
                 nativeLoaded = true;
                 if (BuildVars.LOGS_ENABLED) {
@@ -177,6 +181,10 @@ public class NativeLoader {
         }
 
         try {
+            try {
+                System.loadLibrary("vlesscore");
+            } catch (Throwable ignore) {
+            }
             System.loadLibrary(LIB_NAME);
             nativeLoaded = true;
         } catch (Error e) {

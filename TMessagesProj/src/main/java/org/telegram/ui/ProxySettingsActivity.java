@@ -48,6 +48,8 @@ import androidx.core.graphics.ColorUtils;
 
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.proxy.ProxyController;
+import com.exteragram.messenger.proxy.VlessProfile;
+import com.exteragram.messenger.proxy.VlessUiHelper;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
@@ -88,6 +90,7 @@ public class ProxySettingsActivity extends BaseFragment {
     private final static int TYPE_SOCKS5 = 0;
     private final static int TYPE_MTPROTO = 1;
     private final static int TYPE_WEB = 2;
+    private final static int TYPE_VLESS = 3;
 
     private final static int WEB_PROXY_PORT = 443;
 
@@ -110,7 +113,9 @@ public class ProxySettingsActivity extends BaseFragment {
     private TextSettingsCell shareCell;
     private TextSettingsCell pasteCell;
     private SimpleActionBarDoneButton doneItem;
-    private RadioCell[] typeCell = new RadioCell[3];
+    private RadioCell[] typeCell = new RadioCell[4];
+    private VlessUiHelper.VlessEditorPanel vlessEditorPanel;
+    private String pasteVlessRaw;
     private int currentType = -1;
 
     private int pasteType = -1;
@@ -234,15 +239,33 @@ public class ProxySettingsActivity extends BaseFragment {
                     }
                     String proxyName = inputFields[FIELD_NAME].getText().toString().trim();
                     String oldProxyLink = addingNewProxy ? null : currentProxyInfo.settings.getLink();
-                    final boolean web = currentType == TYPE_WEB;
-                    currentProxyInfo.settings = ProxySettings.builder()
-                            .setType(ProxySettings.intToType(currentType))
-                            .setAddress(inputFields[FIELD_IP].getText().toString())
-                            .setPort(web ? 0 : Utilities.parseInt(inputFields[FIELD_PORT].getText().toString()))
-                            .setUser(currentType == TYPE_SOCKS5 ? inputFields[FIELD_USER].getText().toString() : "")
-                            .setPassword(currentType == TYPE_SOCKS5 ? inputFields[FIELD_PASSWORD].getText().toString() : "")
-                            .setSecret(currentType == TYPE_SOCKS5 ? "" : inputFields[FIELD_SECRET].getText().toString())
-                            .build();
+                    if (currentType == TYPE_VLESS) {
+                        String address = inputFields[FIELD_IP].getText().toString().trim();
+                        int port = Utilities.parseInt(inputFields[FIELD_PORT].getText().toString());
+                        String[] errOut = new String[1];
+                        String validatedJson = vlessEditorPanel != null ? vlessEditorPanel.buildValidatedConfig(proxyName, address, port, errOut) : "";
+                        if (TextUtils.isEmpty(validatedJson)) {
+                            AndroidUtilities.shakeView(inputFieldsContainer);
+                            return;
+                        }
+                        VlessProfile prof = VlessProfile.fromJson(validatedJson);
+                        currentProxyInfo.settings = ProxySettings.builder()
+                                .setType(ProxySettings.Type.VLESS)
+                                .setAddress(prof.getAddress())
+                                .setPort(prof.getPort())
+                                .setVlessConfig(validatedJson)
+                                .build();
+                    } else {
+                        final boolean web = currentType == TYPE_WEB;
+                        currentProxyInfo.settings = ProxySettings.builder()
+                                .setType(ProxySettings.intToType(currentType))
+                                .setAddress(inputFields[FIELD_IP].getText().toString())
+                                .setPort(web ? 0 : Utilities.parseInt(inputFields[FIELD_PORT].getText().toString()))
+                                .setUser(currentType == TYPE_SOCKS5 ? inputFields[FIELD_USER].getText().toString() : "")
+                                .setPassword(currentType == TYPE_SOCKS5 ? inputFields[FIELD_PASSWORD].getText().toString() : "")
+                                .setSecret(currentType == TYPE_SOCKS5 ? "" : inputFields[FIELD_SECRET].getText().toString())
+                                .build();
+                    }
                     ProxyController proxyController = ProxyController.getInstance();
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                     boolean enabled = addingNewProxy || preferences.getBoolean("proxy_enabled", false);
@@ -291,7 +314,8 @@ public class ProxySettingsActivity extends BaseFragment {
             typeCell[a].setTag(a);
             final int title = a == TYPE_SOCKS5 ? R.string.UseProxySocks5
                     : a == TYPE_MTPROTO ? R.string.UseProxyTelegram
-                    : R.string.UseProxyWeb;
+                    : a == TYPE_WEB ? R.string.UseProxyWeb
+                    : R.string.UseProxyVless;
             typeCell[a].setText(LocaleController.getString(title), a == currentType, a != typeCell.length - 1);
             linearLayout2.addView(typeCell[a], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
             typeCell[a].setOnClickListener(typeCellClickListener);
@@ -495,6 +519,45 @@ public class ProxySettingsActivity extends BaseFragment {
         inputFieldsContainer.addView(inputFieldContainers[FIELD_USER], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
         inputFieldsContainer.addView(inputFieldContainers[FIELD_PASSWORD], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
         inputFieldsContainer.addView(inputFieldContainers[FIELD_SECRET], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
+
+        vlessEditorPanel = new VlessUiHelper.VlessEditorPanel(
+                this,
+                () -> checkShareDone(true),
+                imported -> {
+                    ignoreOnTextChange = true;
+                    if (!TextUtils.isEmpty(imported.getName())) {
+                        inputFields[FIELD_NAME].setText(imported.getName());
+                    }
+                    inputFields[FIELD_IP].setText(imported.getAddress());
+                    inputFields[FIELD_PORT].setText(imported.getPort() > 0 ? String.valueOf(imported.getPort()) : "443");
+                    ignoreOnTextChange = false;
+                    updateFieldContainerState(FIELD_NAME, false, false);
+                    updateFieldContainerState(FIELD_IP, false, false);
+                    updateFieldContainerState(FIELD_PORT, false, false);
+                    updateActionBarTitle();
+                    checkShareDone(true);
+                }
+        );
+        vlessEditorPanel.bindTestAction(v -> {
+            String name = inputFields[FIELD_NAME].getText().toString().trim();
+            String addr = inputFields[FIELD_IP].getText().toString().trim();
+            int port = Utilities.parseInt(inputFields[FIELD_PORT].getText().toString());
+            String[] err = new String[1];
+            String validatedJson = vlessEditorPanel.buildValidatedConfig(name, addr, port, err);
+            if (!TextUtils.isEmpty(validatedJson)) {
+                VlessUiHelper.showProbeDialog(getParentActivity(), validatedJson);
+            } else {
+                AndroidUtilities.shakeView(inputFieldsContainer);
+            }
+        });
+        if (currentProxyInfo.settings.getType() == ProxySettings.Type.VLESS) {
+            vlessEditorPanel.loadFromProfile(VlessProfile.fromJson(currentProxyInfo.settings.getVlessConfig()));
+        } else {
+            vlessEditorPanel.loadFromProfile(VlessProfile.createDefault());
+        }
+        vlessEditorPanel.setVisibility(View.GONE);
+        inputFieldsContainer.addView(vlessEditorPanel, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
+
         for (int a = 0; a < inputFieldsContainer.getChildCount(); a++) {
             inputFieldsContainer.getChildAt(a).setTag(RecyclerListView.TAG_NOT_SECTION);
         }
@@ -505,6 +568,26 @@ public class ProxySettingsActivity extends BaseFragment {
         pasteCell.setText(LocaleController.getString(R.string.PasteFromClipboard), false);
         ThemeBind.textColor(pasteCell.getTextView(), Theme.key_windowBackgroundWhiteBlueText4);
         pasteCell.setOnClickListener(v -> {
+            if (pasteType == TYPE_VLESS && !TextUtils.isEmpty(pasteVlessRaw)) {
+                String[] errOut = new String[1];
+                ProxySettings parsed = ProxySettings.fromVlessInput(pasteVlessRaw, errOut);
+                if (parsed != null && parsed.isValid()) {
+                    VlessProfile prof = VlessProfile.fromJson(parsed.getVlessConfig());
+                    ignoreOnTextChange = true;
+                    if (!TextUtils.isEmpty(prof.getName())) {
+                        inputFields[FIELD_NAME].setText(prof.getName());
+                    }
+                    inputFields[FIELD_IP].setText(prof.getAddress());
+                    inputFields[FIELD_PORT].setText(String.valueOf(prof.getPort()));
+                    ignoreOnTextChange = false;
+                    updateFieldContainerState(FIELD_NAME, false, false);
+                    updateFieldContainerState(FIELD_IP, false, false);
+                    updateFieldContainerState(FIELD_PORT, false, false);
+                    vlessEditorPanel.loadFromProfile(prof);
+                    setProxyType(TYPE_VLESS, true, () -> AndroidUtilities.hideKeyboard(inputFieldsContainer.findFocus()));
+                }
+                return;
+            }
             if (pasteType != -1) {
                 for (int i = FIELD_NAME; i < pasteFields.length; i++) {
                     if (pasteType == TYPE_SOCKS5 && i == FIELD_SECRET) {
@@ -549,7 +632,27 @@ public class ProxySettingsActivity extends BaseFragment {
         ThemeBind.textColor(shareCell.getTextView(), Theme.key_windowBackgroundWhiteBlueText4);
         linearLayout2.addView(shareCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         shareCell.setOnClickListener(v -> {
-            String link = ProxyController.getInstance().buildShareLink(currentProxyInfo, inputFields[FIELD_NAME].getText().toString().trim());
+            SharedConfig.ProxyInfo toShare = currentProxyInfo;
+            if (currentType == TYPE_VLESS && vlessEditorPanel != null) {
+                String[] err = new String[1];
+                String validatedJson = vlessEditorPanel.buildValidatedConfig(
+                        inputFields[FIELD_NAME].getText().toString().trim(),
+                        inputFields[FIELD_IP].getText().toString().trim(),
+                        Utilities.parseInt(inputFields[FIELD_PORT].getText().toString()),
+                        err);
+                if (TextUtils.isEmpty(validatedJson)) {
+                    AndroidUtilities.shakeView(inputFieldsContainer);
+                    return;
+                }
+                VlessProfile prof = VlessProfile.fromJson(validatedJson);
+                toShare = new SharedConfig.ProxyInfo(ProxySettings.builder()
+                        .setType(ProxySettings.Type.VLESS)
+                        .setAddress(prof.getAddress())
+                        .setPort(prof.getPort())
+                        .setVlessConfig(validatedJson)
+                        .build());
+            }
+            String link = ProxyController.getInstance().buildShareLink(toShare, inputFields[FIELD_NAME].getText().toString().trim());
             if (TextUtils.isEmpty(link)) {
                 return;
             }
@@ -643,10 +746,27 @@ public class ProxySettingsActivity extends BaseFragment {
         }
 
         pasteType = -1;
+        pasteVlessRaw = null;
         pasteString = clipText;
         pasteFields = new String[inputFields.length];
         if (clipText != null) {
-            Uri proxyUri = getProxyUriFromText(clipText);
+            String trimmedClip = clipText.trim();
+            int vlessIdx = trimmedClip.indexOf("vless://");
+            if (vlessIdx >= 0) {
+                String candidate = trimmedClip.substring(vlessIdx).split("[\\s]+")[0];
+                ProxySettings ps = ProxySettings.fromVlessInput(candidate, null);
+                if (ps != null && ps.isValid()) {
+                    pasteType = TYPE_VLESS;
+                    pasteVlessRaw = candidate;
+                }
+            } else if (trimmedClip.startsWith("{") && trimmedClip.contains("vless")) {
+                ProxySettings ps = ProxySettings.fromVlessInput(trimmedClip, null);
+                if (ps != null && ps.isValid()) {
+                    pasteType = TYPE_VLESS;
+                    pasteVlessRaw = trimmedClip;
+                }
+            }
+            Uri proxyUri = pasteType == -1 ? getProxyUriFromText(clipText) : null;
             if (proxyUri != null) {
                 String path = proxyUri.getPath();
                 String host = proxyUri.getHost();
@@ -736,6 +856,14 @@ public class ProxySettingsActivity extends BaseFragment {
         if (shareCell == null || doneItem == null || inputFields[FIELD_IP] == null || inputFields[FIELD_PORT] == null) {
             return;
         }
+        if (currentType == TYPE_VLESS) {
+            setShareDoneEnabled(
+                    vlessEditorPanel != null && vlessEditorPanel.isQuickLocallyValid(
+                            inputFields[FIELD_IP].getText().toString(),
+                            Utilities.parseInt(inputFields[FIELD_PORT].getText().toString())),
+                    animated);
+            return;
+        }
         if (currentType == TYPE_WEB) {
             setShareDoneEnabled(
                     !TextUtils.isEmpty(WebProxyTransport.normalizeHost(inputFields[FIELD_IP].getText().toString()))
@@ -805,16 +933,31 @@ public class ProxySettingsActivity extends BaseFragment {
                 TransitionManager.beginDelayedTransition(linearLayout2, transitionSet);
             }
             final boolean web = currentType == TYPE_WEB;
-            if (currentType == TYPE_SOCKS5) {
+            final boolean vless = currentType == TYPE_VLESS;
+            if (vless) {
+                sponsorInfoCell.setVisibility(View.GONE);
+                inputFieldContainers[FIELD_SECRET].setVisibility(View.GONE);
+                inputFieldContainers[FIELD_PASSWORD].setVisibility(View.GONE);
+                inputFieldContainers[FIELD_USER].setVisibility(View.GONE);
+                if (vlessEditorPanel != null) {
+                    vlessEditorPanel.setVisibility(View.VISIBLE);
+                }
+            } else if (currentType == TYPE_SOCKS5) {
                 sponsorInfoCell.setVisibility(View.GONE);
                 inputFieldContainers[FIELD_SECRET].setVisibility(View.GONE);
                 inputFieldContainers[FIELD_PASSWORD].setVisibility(View.VISIBLE);
                 inputFieldContainers[FIELD_USER].setVisibility(View.VISIBLE);
+                if (vlessEditorPanel != null) {
+                    vlessEditorPanel.setVisibility(View.GONE);
+                }
             } else {
                 sponsorInfoCell.setVisibility(web ? View.GONE : View.VISIBLE);
                 inputFieldContainers[FIELD_SECRET].setVisibility(View.VISIBLE);
                 inputFieldContainers[FIELD_PASSWORD].setVisibility(View.GONE);
                 inputFieldContainers[FIELD_USER].setVisibility(View.GONE);
+                if (vlessEditorPanel != null) {
+                    vlessEditorPanel.setVisibility(View.GONE);
+                }
             }
             inputFieldContainers[FIELD_PORT].setVisibility(web ? View.GONE : View.VISIBLE);
             if (web) {

@@ -306,7 +306,7 @@ void Connection::connect() {
     } else {
         ipv6 = 0;
     }
-    uint32_t isStatic = connectionType == ConnectionTypeProxy || !ConnectionsManager::getInstance(currentDatacenter->instanceNum).proxyAddress.empty() ? TcpAddressFlagStatic : 0;
+    uint32_t isStatic = connectionType == ConnectionTypeProxy || !ConnectionsManager::getInstance(currentDatacenter->instanceNum).proxyAddress.empty() || ConnectionsManager::getInstance(currentDatacenter->instanceNum).proxyVlessEnabled ? TcpAddressFlagStatic : 0;
     TcpAddress *tcpAddress = nullptr;
     if (isMediaConnectionType(connectionType)) {
         currentAddressFlags = TcpAddressFlagDownload | isStatic;
@@ -366,7 +366,7 @@ void Connection::connect() {
     hasSomeDataSinceLastConnect = false;
     openConnection(hostAddress, hostPort, secret, ipv6 != 0, ConnectionsManager::getInstance(currentDatacenter->instanceNum).currentNetworkType);
     if (connectionType == ConnectionTypeProxy) {
-        setTimeout(5);
+        setTimeout(8);
     } else if (connectionType == ConnectionTypePush) {
         if (isTryingNextPort) {
             setTimeout(20);
@@ -708,7 +708,7 @@ void Connection::onDisconnectedInternal(int32_t reason, int32_t error) {
                 if (lastReconnectTimeout > 400) {
                     lastReconnectTimeout = 400;
                 }
-                auto isProxy = !overrideProxyAddress.empty() || !ConnectionsManager::getInstance(currentDatacenter->instanceNum).proxyAddress.empty();
+                auto isProxy = !overrideProxyAddress.empty() || !overrideVlessConfig.empty() || !ConnectionsManager::getInstance(currentDatacenter->instanceNum).proxyAddress.empty() || ConnectionsManager::getInstance(currentDatacenter->instanceNum).proxyVlessEnabled;
                 if (isProxy && error == 0x6f) {
                     lastReconnectTimeout *= 3;
                     if (LOGS_ENABLED) DEBUG_E("connection(%p, account%u, dc%u, type %d, error 0x%x) proxy is unreachable, sleeping for %ums", this, currentDatacenter->instanceNum, currentDatacenter->getDatacenterId(), connectionType, error, lastReconnectTimeout);

@@ -33,6 +33,7 @@
 #include "ByteArray.h"
 #include "Config.h"
 #include "ProxyCheckInfo.h"
+#include "VlessTransport.h"
 #include "Handshake.h"
 
 #ifdef ANDROID
@@ -735,7 +736,8 @@ void ConnectionsManager::onConnectionClosed(Connection *connection, int reason) 
     if (connection->getConnectionType() == ConnectionTypeGeneric) {
         if (datacenter->getDatacenterId() == currentDatacenterId) {
             sendingPing = false;
-            if (!connection->isSuspended() && (proxyAddress.empty() || connection->hasTlsHashMismatch())) {
+            bool hasProxy = !proxyAddress.empty() || proxyVlessEnabled;
+            if (!connection->isSuspended() && (!hasProxy || connection->hasTlsHashMismatch())) {
                 if (reason == 2) {
                     disconnectTimeoutAmount += connection->getTimeout();
                 } else {
@@ -766,7 +768,7 @@ void ConnectionsManager::onConnectionClosed(Connection *connection, int reason) 
             }
 
             if (networkAvailable) {
-                if (proxyAddress.empty()) {
+                if (!hasProxy) {
                     if (connectionState != ConnectionStateConnecting) {
                         connectionState = ConnectionStateConnecting;
                         if (delegate != nullptr) {
@@ -3823,7 +3825,9 @@ void ConnectionsManager::setProxySettings(std::string address, uint16_t port, st
     scheduleTask([&, address, port, username, password, secret] {
         std::string newSecret = decodeSecret(secret);
         bool secretChanged = proxySecret != newSecret;
-        bool reconnect = proxyAddress != address || proxyPort != port || username != proxyUser || proxyPassword != password || secretChanged;
+        bool reconnect = proxyVlessEnabled || !proxyVlessConfig.empty() || proxyAddress != address || proxyPort != port || username != proxyUser || proxyPassword != password || secretChanged;
+        proxyVlessEnabled = false;
+        proxyVlessConfig.clear();
         proxyAddress = address;
         proxyPort = port;
         proxyUser = username;
@@ -3844,6 +3848,46 @@ void ConnectionsManager::setProxySettings(std::string address, uint16_t port, st
             Datacenter *datacenter = getDatacenterWithId(DEFAULT_DATACENTER_ID);
             if (datacenter != nullptr) {
                 datacenter->resetInitVersion();
+            }
+        }
+        if (reconnect) {
+            for (auto & datacenter : datacenters) {
+                datacenter.second->suspendConnections(true);
+            }
+            Datacenter *datacenter = getDatacenterWithId(DEFAULT_DATACENTER_ID);
+            if (datacenter != nullptr && datacenter->isHandshakingAny()) {
+                datacenter->beginHandshake(HandshakeTypeCurrent, true);
+            }
+            processRequestQueue(0, 0);
+        }
+    });
+}
+
+void ConnectionsManager::setVlessProxySettings(std::string vlessConfigJson, bool strictMode) {
+    if (!vlessConfigJson.empty()) {
+        VlessTransport::applyConfig(vlessConfigJson);
+    }
+    scheduleTask([&, vlessConfigJson, strictMode] {
+        bool wantVless = !vlessConfigJson.empty();
+        bool reconnect = !proxyAddress.empty() || !proxySecret.empty() || proxyVlessEnabled != wantVless || proxyVlessConfig != vlessConfigJson || proxyVlessStrict != strictMode;
+        proxyAddress.clear();
+        proxyPort = 1080;
+        proxyUser.clear();
+        proxyPassword.clear();
+        proxySecret.clear();
+        proxyVlessEnabled = wantVless;
+        proxyVlessStrict = strictMode;
+        proxyVlessConfig = vlessConfigJson;
+
+        if (proxyVlessEnabled && connectionState == ConnectionStateConnecting) {
+            connectionState = ConnectionStateConnectingViaProxy;
+            if (delegate != nullptr) {
+                delegate->onConnectionStateChanged(connectionState, instanceNum);
+            }
+        } else if (!proxyVlessEnabled && connectionState == ConnectionStateConnectingViaProxy) {
+            connectionState = ConnectionStateConnecting;
+            if (delegate != nullptr) {
+                delegate->onConnectionStateChanged(connectionState, instanceNum);
             }
         }
         if (reconnect) {
@@ -3997,6 +4041,19 @@ int64_t ConnectionsManager::checkProxy(std::string address, uint16_t port, std::
     return proxyCheckInfo->pingId;
 }
 
+int64_t ConnectionsManager::checkVlessProxy(std::string vlessConfigJson, onRequestTimeFunc requestTimeFunc, jobject ptr1) {
+    auto proxyCheckInfo = new ProxyCheckInfo();
+    proxyCheckInfo->vlessConfig = std::move(vlessConfigJson);
+    proxyCheckInfo->onRequestTime = requestTimeFunc;
+    proxyCheckInfo->pingId = ++lastPingProxyId;
+    proxyCheckInfo->instanceNum = instanceNum;
+    proxyCheckInfo->ptr1 = ptr1;
+
+    scheduleCheckProxyInternal(proxyCheckInfo);
+
+    return proxyCheckInfo->pingId;
+}
+
 void ConnectionsManager::scheduleCheckProxyInternal(ProxyCheckInfo *proxyCheckInfo) {
     scheduleTask([&, proxyCheckInfo] {
         checkProxyInternal(proxyCheckInfo);
@@ -4027,7 +4084,11 @@ void ConnectionsManager::checkProxyInternal(ProxyCheckInfo *proxyCheckInfo) {
         Datacenter *datacenter = getDatacenterWithId(DEFAULT_DATACENTER_ID);
         Connection *connection = datacenter->getProxyConnection((uint8_t) freeConnectionNum, true, false);
         if (connection != nullptr) {
-            connection->setOverrideProxy(proxyCheckInfo->address, proxyCheckInfo->port, proxyCheckInfo->username, proxyCheckInfo->password, proxyCheckInfo->secret);
+            if (!proxyCheckInfo->vlessConfig.empty()) {
+                connection->setOverrideVlessConfig(proxyCheckInfo->vlessConfig);
+            } else {
+                connection->setOverrideProxy(proxyCheckInfo->address, proxyCheckInfo->port, proxyCheckInfo->username, proxyCheckInfo->password, proxyCheckInfo->secret);
+            }
             connection->suspendConnection();
             proxyCheckInfo->connectionNum = freeConnectionNum;
             auto request = new TL_ping();
