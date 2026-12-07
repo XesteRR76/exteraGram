@@ -1156,14 +1156,14 @@ public class ConnectionsManager extends BaseController {
     public static native String native_vlessGetVersion();
 
     private static void ensureVlessNativeLoaded() {
-        if (!NativeLoader.nativeLoaded && ApplicationLoader.applicationContext != null) {
+        if (!NativeLoader.loaded() && ApplicationLoader.applicationContext != null) {
             NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
         }
     }
 
     public static String[] vlessValidateConfig(String input) {
         ensureVlessNativeLoaded();
-        if (!NativeLoader.nativeLoaded || input == null) {
+        if (!NativeLoader.loaded() || input == null) {
             return new String[]{"", "native library not loaded"};
         }
         return native_vlessValidateConfig(input);
@@ -1171,7 +1171,7 @@ public class ConnectionsManager extends BaseController {
 
     public static String[] vlessParseLink(String input) {
         ensureVlessNativeLoaded();
-        if (!NativeLoader.nativeLoaded || input == null) {
+        if (!NativeLoader.loaded() || input == null) {
             return new String[]{"", "native library not loaded"};
         }
         return native_vlessParseLink(input);
@@ -1179,7 +1179,7 @@ public class ConnectionsManager extends BaseController {
 
     public static String[] vlessBuildLink(String profileJson) {
         ensureVlessNativeLoaded();
-        if (!NativeLoader.nativeLoaded || profileJson == null) {
+        if (!NativeLoader.loaded() || profileJson == null) {
             return new String[]{"", "native library not loaded"};
         }
         return native_vlessBuildLink(profileJson);
@@ -1187,7 +1187,7 @@ public class ConnectionsManager extends BaseController {
 
     public static String vlessProbe(String configInput, String targetHost, int targetPort, int timeoutMs) {
         ensureVlessNativeLoaded();
-        if (!NativeLoader.nativeLoaded || configInput == null) {
+        if (!NativeLoader.loaded() || configInput == null) {
             return "";
         }
         return native_vlessProbe(configInput, targetHost != null ? targetHost : "", targetPort, timeoutMs);
@@ -1195,21 +1195,21 @@ public class ConnectionsManager extends BaseController {
 
     public static String vlessGetStats() {
         ensureVlessNativeLoaded();
-        return NativeLoader.nativeLoaded ? native_vlessGetStats() : "{}";
+        return NativeLoader.loaded() ? native_vlessGetStats() : "{}";
     }
 
     public static String vlessGetLogs() {
         ensureVlessNativeLoaded();
-        return NativeLoader.nativeLoaded ? native_vlessGetLogs() : "";
+        return NativeLoader.loaded() ? native_vlessGetLogs() : "";
     }
 
     public static String vlessGetVersion() {
         ensureVlessNativeLoaded();
-        return NativeLoader.nativeLoaded ? native_vlessGetVersion() : "";
+        return NativeLoader.loaded() ? native_vlessGetVersion() : "";
     }
 
     public static void updateSystemDnsForVless(android.net.LinkProperties linkProperties) {
-        if (!NativeLoader.nativeLoaded) {
+        if (!NativeLoader.loaded()) {
             return;
         }
         try {
