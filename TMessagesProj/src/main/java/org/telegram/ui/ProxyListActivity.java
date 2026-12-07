@@ -44,8 +44,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.ProxyDisableCondition;
 import com.exteragram.messenger.proxy.ProxyController;
-import com.exteragram.messenger.proxy.ProxySettings;
 import com.exteragram.messenger.proxy.VlessProfile;
+import org.telegram.utils.proxy.ProxySettings;
 import com.exteragram.messenger.proxy.VlessUiHelper;
 import com.exteragram.messenger.utils.ui.PopupUtils;
 
