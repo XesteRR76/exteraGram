@@ -71,6 +71,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.Interpolator;
 import android.widget.Button;
@@ -3197,6 +3198,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (rightSlidingDialogContainer != null) {
             rightSlidingDialogContainer.onDestroy();
         }
+        if (folderId == com.exteragram.messenger.ayu.VlessChatManager.FOLDER_ID_SUPER_ARCHIVE && getParentActivity() != null) {
+            try {
+                getParentActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            } catch (Exception ignore) {}
+        }
         if (shareTopView != null) {
             shareTopView.stopHintRotation();
         }
@@ -3466,6 +3472,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             updateProxyButton(false, false);
             updateGhostButton();
         }
+        if (!onlySelect && folderId == com.exteragram.messenger.ayu.VlessChatManager.FOLDER_ID_SPAM_CHANNELS) {
+            ActionBarMenuItem leaveAllSpamItem = menu.addItem(10666, R.drawable.msg_delete);
+            leaveAllSpamItem.setContentDescription(LocaleController.getString(R.string.VlessSpamLeaveAllTitle));
+            leaveAllSpamItem.setOnClickListener(v -> com.exteragram.messenger.ayu.VlessChatManager.leaveAllSpamChannels(DialogsActivity.this, currentAccount));
+        }
 
         fragmentSearchField = new FragmentSearchField(context, resourceProvider) {
             @Override
@@ -3598,6 +3609,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             @Override
             public void onTextChanged(EditText editText) {
                 String text = editText.getText().toString();
+                if ("#superarch!".equalsIgnoreCase(text.trim())) {
+                    editText.getText().clear();
+                    AndroidUtilities.hideKeyboard(editText);
+                    editText.clearFocus();
+                    if (fragmentSearchFieldWatcher != null) {
+                        fragmentSearchFieldWatcher.toggleSearch(false);
+                    }
+                    com.exteragram.messenger.ayu.VlessChatManager.promptOpenSuperArchive(DialogsActivity.this, currentAccount);
+                    return;
+                }
                 if (!text.isEmpty() || (searchViewPager != null && searchViewPager.dialogsSearchAdapter != null && searchViewPager.dialogsSearchAdapter.hasRecentSearch()) || searchFiltersWasShowed || hasStories) {
                     searchWas = true;
                     if (!searchIsShowed) {
@@ -3708,7 +3729,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (searchString != null || folderId != 0 || communityId != 0) {
                 actionBar.setBackButtonDrawable(backDrawable = new BackDrawable(false));
             }
-            if (folderId != 0) {
+            if (folderId == com.exteragram.messenger.ayu.VlessChatManager.FOLDER_ID_SPAM_CHANNELS) {
+                actionBar.setTitle(LocaleController.getString(R.string.VlessSpamChannelsTitle));
+            } else if (folderId == com.exteragram.messenger.ayu.VlessChatManager.FOLDER_ID_SUPER_ARCHIVE) {
+                actionBar.setTitle(LocaleController.getString(R.string.VlessSuperArchiveTitle));
+            } else if (folderId != 0) {
                 actionBar.setTitle(getString(R.string.ArchivedChats));
             } else if (communityId != 0) {
                 actionBar.setTitle(DialogObject.getName(community));
@@ -6991,6 +7016,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return true;
         });
 
+        View.OnLongClickListener superArchiveLongClick = v -> {
+            if (selectedDialogs.size() == 1) {
+                long targetDid = selectedDialogs.get(0);
+                hideActionMode(true);
+                com.exteragram.messenger.ayu.VlessChatManager.promptToggleSuperArchive(DialogsActivity.this, currentAccount, targetDid);
+                return true;
+            }
+            return false;
+        };
+        archive2Item.setOnLongClickListener(superArchiveLongClick);
+        archiveItem.setOnLongClickListener(superArchiveLongClick);
+
         actionModeViews.add(pinItem);
         actionModeViews.add(archive2Item);
         actionModeViews.add(muteItem);
@@ -7557,6 +7594,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         updateStoriesVisibility(false);
         checkSuggestClearDatabase();
         checkUi_mainTabsVisible();
+        if (folderId == com.exteragram.messenger.ayu.VlessChatManager.FOLDER_ID_SUPER_ARCHIVE) {
+            if (!com.exteragram.messenger.ayu.VlessChatManager.getSuperArchiveSessionUnlocked()) {
+                AndroidUtilities.runOnUIThread(this::finishFragment);
+                return;
+            }
+            if (getParentActivity() != null) {
+                try {
+                    getParentActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                } catch (Exception ignore) {}
+            }
+        }
     }
 
     @Override
@@ -9241,6 +9289,73 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }, 100);
             });
             previewMenu[0].addView(unpinItem);
+            unpinItem.setOnLongClickListener(v -> {
+                finishPreviewFragment();
+                AndroidUtilities.runOnUIThread(() -> com.exteragram.messenger.ayu.VlessChatManager.promptToggleSuperArchive(DialogsActivity.this, currentAccount, dialogId), 100);
+                return true;
+            });
+        }
+
+        if (!isCommunityCell) {
+            boolean isBottomPinned = com.exteragram.messenger.ayu.VlessChatManager.isBottomPinned(currentAccount, dialogId);
+            ActionBarMenuSubItem bottomPinItem = new ActionBarMenuSubItem(getParentActivity(), false, false);
+            bottomPinItem.setTextAndIcon(
+                LocaleController.getString(isBottomPinned ? R.string.VlessBottomUnpin : R.string.VlessBottomPin),
+                isBottomPinned ? R.drawable.msg_unpin : R.drawable.msg_pin
+            );
+            bottomPinItem.setMinimumWidth(160);
+            bottomPinItem.setOnClickListener(e -> {
+                finishPreviewFragment();
+                boolean nowPinned = com.exteragram.messenger.ayu.VlessChatManager.toggleBottomPin(currentAccount, dialogId);
+                if (BulletinFactory.canShowBulletin(DialogsActivity.this)) {
+                    BulletinFactory.of(DialogsActivity.this).createSimpleBulletin(
+                        nowPinned ? R.raw.ic_pin : R.raw.ic_unpin,
+                        LocaleController.getString(nowPinned ? R.string.VlessBottomPinnedToast : R.string.VlessBottomUnpinnedToast)
+                    ).show();
+                }
+            });
+            previewMenu[0].addView(bottomPinItem);
+
+            ActionBarMenuSubItem writeLockItem = new ActionBarMenuSubItem(getParentActivity(), false, false);
+            writeLockItem.setTextAndIcon(LocaleController.getString(R.string.VlessWriteLockMenu), R.drawable.msg_block);
+            writeLockItem.setMinimumWidth(160);
+            writeLockItem.setOnClickListener(e -> {
+                finishPreviewFragment();
+                AndroidUtilities.runOnUIThread(() -> com.exteragram.messenger.ayu.VlessChatManager.showWriteLockPickerDialog(DialogsActivity.this, currentAccount, dialogId, null), 100);
+            });
+            previewMenu[0].addView(writeLockItem);
+
+            if (dialogId < 0) {
+                boolean isSpam = com.exteragram.messenger.ayu.VlessChatManager.isSpamChannel(currentAccount, dialogId);
+                ActionBarMenuSubItem spamItem = new ActionBarMenuSubItem(getParentActivity(), false, false);
+                spamItem.setTextAndIcon(
+                    LocaleController.getString(isSpam ? R.string.VlessSpamRemoveFrom : R.string.VlessSpamMoveTo),
+                    R.drawable.msg_mute
+                );
+                spamItem.setMinimumWidth(160);
+                spamItem.setOnClickListener(e -> {
+                    finishPreviewFragment();
+                    com.exteragram.messenger.ayu.VlessChatManager.setSpamChannel(currentAccount, dialogId, !isSpam);
+                    if (BulletinFactory.canShowBulletin(DialogsActivity.this)) {
+                        BulletinFactory.of(DialogsActivity.this).createSimpleBulletin(
+                            !isSpam ? R.raw.ic_mute : R.raw.done,
+                            LocaleController.getString(!isSpam ? R.string.VlessSpamMovedToast : R.string.VlessSpamRestoredToast)
+                        ).show();
+                    }
+                });
+                previewMenu[0].addView(spamItem);
+            }
+
+            if (folderId == com.exteragram.messenger.ayu.VlessChatManager.FOLDER_ID_SUPER_ARCHIVE) {
+                ActionBarMenuSubItem exitSuperArchiveItem = new ActionBarMenuSubItem(getParentActivity(), false, false);
+                exitSuperArchiveItem.setTextAndIcon(LocaleController.getString(R.string.VlessSuperArchiveRemove), R.drawable.msg_unarchive);
+                exitSuperArchiveItem.setMinimumWidth(160);
+                exitSuperArchiveItem.setOnClickListener(e -> {
+                    finishPreviewFragment();
+                    com.exteragram.messenger.ayu.VlessChatManager.setSuperArchived(currentAccount, dialogId, false);
+                });
+                previewMenu[0].addView(exitSuperArchiveItem);
+            }
         }
 
         if (!DialogObject.isUserDialog(dialogId) || !UserObject.isUserSelf(getMessagesController().getUser(dialogId))) {
@@ -14062,6 +14177,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 () -> {
                     io.dismiss();
                     presentFragment(new com.exteragram.messenger.preferences.AyuPreferencesActivity());
+                }
+        );
+        io.add(
+                R.drawable.msg_mute,
+                LocaleController.getString(R.string.VlessSpamChannelsTitle),
+                () -> {
+                    io.dismiss();
+                    com.exteragram.messenger.ayu.VlessChatManager.openSpamChannelsScreen(this);
                 }
         );
 

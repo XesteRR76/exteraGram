@@ -1197,6 +1197,9 @@ public class NotificationsController extends BaseController implements Notificat
                 int mid = messageObject.getId();
                 long randomId = messageObject.isFcmMessage() ? messageObject.messageOwner.random_id : 0;
                 long dialogId = messageObject.getDialogId();
+                if (com.exteragram.messenger.ayu.VlessChatManager.isSuperArchived(currentAccount, dialogId) || com.exteragram.messenger.ayu.VlessChatManager.isSpamChannel(currentAccount, dialogId)) {
+                    continue;
+                }
                 boolean isChannel;
                 if (messageObject.isFcmMessage()) {
                     isChannel = messageObject.localChannel;
@@ -3370,6 +3373,9 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     private int getNotifyOverride(SharedPreferences preferences, long dialog_id, long topicId) {
+        if (com.exteragram.messenger.ayu.VlessChatManager.isSuperArchived(currentAccount, dialog_id) || com.exteragram.messenger.ayu.VlessChatManager.isSpamChannel(currentAccount, dialog_id)) {
+            return 2;
+        }
         int notifyOverride = dialogsNotificationsFacade.getProperty(NotificationsSettingsFacade.PROPERTY_NOTIFY, dialog_id, topicId, -1);
         if (notifyOverride == 3) {
             int muteUntil = dialogsNotificationsFacade.getProperty(NotificationsSettingsFacade.PROPERTY_NOTIFY_UNTIL, dialog_id, topicId, 0);
@@ -6443,6 +6449,9 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     public boolean isGlobalNotificationsEnabled(long dialogId, Boolean forceChannel, boolean isReaction, boolean isStoryReaction) {
+        if (com.exteragram.messenger.ayu.VlessChatManager.isSuperArchived(currentAccount, dialogId) || com.exteragram.messenger.ayu.VlessChatManager.isSpamChannel(currentAccount, dialogId)) {
+            return false;
+        }
         int type;
         if (isReaction) {
             type = TYPE_REACTIONS_MESSAGES;

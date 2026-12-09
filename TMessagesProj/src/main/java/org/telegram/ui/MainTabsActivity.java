@@ -780,6 +780,41 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             ApplicationLoader.applicationLoaderInstance.addItemOptions(io);
         }
 
+        io.addGap();
+        io.addChecked(
+                ExteraConfig.isGhostModeEnabled(),
+                R.drawable.msg_stories_stealth,
+                getString(R.string.AyuGhostMode),
+                () -> {
+                    io.dismiss();
+                    boolean enabled = ExteraConfig.toggleGhostMode();
+                    BulletinFactory.of(this).createSimpleBulletin(
+                            enabled ? R.raw.done : R.raw.info,
+                            getString(enabled ? R.string.AyuGhostModeEnabled : R.string.AyuGhostModeDisabled)
+                    ).show();
+                },
+                () -> {
+                    io.dismiss();
+                    presentFragment(new com.exteragram.messenger.preferences.AyuPreferencesActivity());
+                }
+        );
+        io.add(
+                R.drawable.msg_secret,
+                getString(R.string.AyuPreferencesTitle),
+                () -> {
+                    io.dismiss();
+                    presentFragment(new com.exteragram.messenger.preferences.AyuPreferencesActivity());
+                }
+        );
+        io.add(
+                R.drawable.msg_mute,
+                getString(R.string.VlessSpamChannelsTitle),
+                () -> {
+                    io.dismiss();
+                    com.exteragram.messenger.ayu.VlessChatManager.openSpamChannelsScreen(this);
+                }
+        );
+
         final boolean proxyVisible = !SharedConfig.proxyList.isEmpty();
         if (proxyVisible) {
             io.addGap();

@@ -27,8 +27,11 @@ import android.widget.ScrollView;
 import com.exteragram.messenger.ExteraConfig;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.LayoutHelper;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -121,6 +124,48 @@ public class DrawerMenuView extends ScrollView {
                 container.addView(itemView);
             }
             hasVisibleItems = true;
+        }
+
+        if (fragment != null) {
+            if (hasVisibleItems) {
+                var divider = new View(getContext());
+                divider.setBackgroundColor(Theme.getDividerColor(null));
+                container.addView(divider, createDividerLayoutParams());
+            }
+            var ghostItemView = new DrawerMenuItemView(getContext());
+            ghostItemView.setMenuItem(0, currentAccount, R.drawable.msg_stories_stealth, LocaleController.getString(R.string.AyuGhostMode));
+            ghostItemView.setOnClickListener(v -> {
+                if (onItemClick != null) onItemClick.run();
+                boolean enabled = ExteraConfig.toggleGhostMode();
+                if (BulletinFactory.canShowBulletin(fragment)) {
+                    BulletinFactory.of(fragment).createSimpleBulletin(
+                        enabled ? R.raw.done : R.raw.info,
+                        LocaleController.getString(enabled ? R.string.AyuGhostModeEnabled : R.string.AyuGhostModeDisabled)
+                    ).show();
+                }
+            });
+            ghostItemView.setOnLongClickListener(v -> {
+                if (onItemClick != null) onItemClick.run();
+                fragment.presentFragment(new com.exteragram.messenger.preferences.AyuPreferencesActivity());
+                return true;
+            });
+            container.addView(ghostItemView);
+
+            var ayuItemView = new DrawerMenuItemView(getContext());
+            ayuItemView.setMenuItem(0, currentAccount, R.drawable.msg_secret, LocaleController.getString(R.string.AyuPreferencesTitle));
+            ayuItemView.setOnClickListener(v -> {
+                if (onItemClick != null) onItemClick.run();
+                fragment.presentFragment(new com.exteragram.messenger.preferences.AyuPreferencesActivity());
+            });
+            container.addView(ayuItemView);
+
+            var spamItemView = new DrawerMenuItemView(getContext());
+            spamItemView.setMenuItem(0, currentAccount, R.drawable.msg_mute, LocaleController.getString(R.string.VlessSpamChannelsTitle));
+            spamItemView.setOnClickListener(v -> {
+                if (onItemClick != null) onItemClick.run();
+                com.exteragram.messenger.ayu.VlessChatManager.openSpamChannelsScreen(fragment);
+            });
+            container.addView(spamItemView);
         }
     }
 

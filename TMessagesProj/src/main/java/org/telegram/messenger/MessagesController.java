@@ -1437,6 +1437,10 @@ public class MessagesController extends BaseController implements NotificationCe
                 return 0;
             }
         }
+        int bottomCmp = com.exteragram.messenger.ayu.VlessChatManager.compareBottomPin(currentAccount, dialog1.id, dialog2.id);
+        if (bottomCmp != 0) {
+            return bottomCmp;
+        }
         MediaDataController mediaDataController = getMediaDataController();
         long date1 = DialogObject.getLastMessageOrDraftDate(dialog1, mediaDataController.getDraft(dialog1.id, 0));
         long date2 = DialogObject.getLastMessageOrDraftDate(dialog2, mediaDataController.getDraft(dialog2.id, 0));
@@ -1472,6 +1476,10 @@ public class MessagesController extends BaseController implements NotificationCe
             } else {
                 return 0;
             }
+        }
+        int bottomCmp = com.exteragram.messenger.ayu.VlessChatManager.compareBottomPin(currentAccount, dialog1.id, dialog2.id);
+        if (bottomCmp != 0) {
+            return bottomCmp;
         }
         MediaDataController mediaDataController = getMediaDataController();
         long date1 = DialogObject.getLastMessageOrDraftDate(dialog1, mediaDataController.getDraft(dialog1.id, 0));
@@ -14816,6 +14824,12 @@ public class MessagesController extends BaseController implements NotificationCe
 
     private final java.util.concurrent.ConcurrentHashMap<Long, Long> ayuForceReadDialogs = new java.util.concurrent.ConcurrentHashMap<>();
 
+    public void allowForceReadDialog(long dialogId, long durationMs) {
+        if (dialogId != 0) {
+            ayuForceReadDialogs.put(dialogId, SystemClock.elapsedRealtime() + durationMs);
+        }
+    }
+
     public boolean isForceReadDialog(long dialogId) {
         Long until = ayuForceReadDialogs.get(dialogId);
         if (until == null) {
@@ -15103,6 +15117,10 @@ public class MessagesController extends BaseController implements NotificationCe
             monoForumPeerId = threadId;
         } else {
             monoForumPeerId = 0;
+        }
+
+        if (ExteraConfig.getGhostDontReadMessages() && !isForceReadDialog(dialogId)) {
+            createReadTask = false;
         }
 
         if (createReadTask) {
@@ -21970,6 +21988,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean isDialogMuted(long dialogId, long topicId, TLRPC.Chat chat) {
+        if (com.exteragram.messenger.ayu.VlessChatManager.isSuperArchived(currentAccount, dialogId) || com.exteragram.messenger.ayu.VlessChatManager.isSpamChannel(currentAccount, dialogId)) {
+            return true;
+        }
         int mute_type = notificationsPreferences.getInt("notify2_" + NotificationsController.getSharedPrefKey(dialogId, topicId), -1);
         if (mute_type == -1) {
             Boolean forceChannel;
@@ -21996,6 +22017,10 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markReactionsAsRead(long dialogId, long topicId) {
+        boolean ghostBlocked = ExteraConfig.getGhostDontReadMessages() && !isForceReadDialog(dialogId);
+        if (ghostBlocked && !ExteraConfig.getGhostReadLocally()) {
+            return;
+        }
         if (topicId == 0) {
             TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
             if (dialog != null) {
@@ -22008,6 +22033,10 @@ public class MessagesController extends BaseController implements NotificationCe
             topicsController.markAllReactionsAsRead(-dialogId, topicId);
         }
         getMessagesStorage().updateUnreadReactionsCount(dialogId, topicId, 0);
+        if (ghostBlocked) {
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_REACTIONS_READ);
+            return;
+        }
         TLRPC.TL_messages_readReactions req = new TLRPC.TL_messages_readReactions();
         req.peer = getInputPeer(dialogId);
 
@@ -22027,6 +22056,10 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markPollVotesAsRead(long dialogId, long topicId) {
+        boolean ghostBlocked = ExteraConfig.getGhostDontReadMessages() && !isForceReadDialog(dialogId);
+        if (ghostBlocked && !ExteraConfig.getGhostReadLocally()) {
+            return;
+        }
         if (topicId == 0) {
             TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
             if (dialog != null) {
@@ -22039,6 +22072,10 @@ public class MessagesController extends BaseController implements NotificationCe
             topicsController.markAllPollVotesAsRead(-dialogId, topicId);
         }
         getMessagesStorage().updateUnreadPollVotesCount(dialogId, topicId, 0);
+        if (ghostBlocked) {
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_REACTIONS_READ);
+            return;
+        }
         TLRPC.TL_messages_readPollVotes req = new TLRPC.TL_messages_readPollVotes();
         req.peer = getInputPeer(dialogId);
 
@@ -22322,6 +22359,9 @@ public class MessagesController extends BaseController implements NotificationCe
             checkDialogReplied(dialogId, messages);
             for (int a = 0; a < messages.size(); a++) {
                 MessageObject message = messages.get(a);
+                if (!message.isOut() && !message.isSending()) {
+                    com.exteragram.messenger.ayu.AyuHistoryController.preloadMediaIfNeeded(currentAccount, message.messageOwner);
+                }
                 if (lastMessage == null || (!isEncryptedChat && message.getId() > lastMessage.getId() || (isEncryptedChat || message.getId() < 0 && lastMessage.getId() < 0) && message.getId() < lastMessage.getId()) || message.messageOwner.date > lastMessage.messageOwner.date) {
                     lastMessage = message;
                     if (message.messageOwner.peer_id.channel_id != 0) {
@@ -22816,6 +22856,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 for (int a = 0, N = allDialogs.size(); a < N; a++) {
                     final TLRPC.Dialog d = allDialogs.get(a);
+                    if (com.exteragram.messenger.ayu.VlessChatManager.isSuperArchived(currentAccount, d.id) || com.exteragram.messenger.ayu.VlessChatManager.isSpamChannel(currentAccount, d.id)) {
+                        continue;
+                    }
                     final boolean isCommunity = d instanceof TLRPC.TL_dialogCommunity;
                     if (d instanceof TLRPC.TL_dialog || isCommunity) {
                         long dialogId = d.id;
@@ -22855,6 +22898,14 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         for (int a = 0, N = allDialogs.size(); a < N; a++) {
             TLRPC.Dialog d = allDialogs.get(a);
+            if (com.exteragram.messenger.ayu.VlessChatManager.isSuperArchived(currentAccount, d.id)) {
+                addDialogToCustomFolder(com.exteragram.messenger.ayu.VlessChatManager.FOLDER_ID_SUPER_ARCHIVE, d);
+                continue;
+            }
+            if (com.exteragram.messenger.ayu.VlessChatManager.isSpamChannel(currentAccount, d.id)) {
+                addDialogToCustomFolder(com.exteragram.messenger.ayu.VlessChatManager.FOLDER_ID_SPAM_CHANNELS, d);
+                continue;
+            }
             if (d instanceof TLRPC.TL_dialog) {
                 ArrayList<MessageObject> messageObjects = dialogMessage.get(d.id);
                 if (messageObjects != null) {
@@ -23013,6 +23064,15 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         dialogs.add(dialog);
         return true;
+    }
+
+    private void addDialogToCustomFolder(int folderId, TLRPC.Dialog dialog) {
+        ArrayList<TLRPC.Dialog> dialogs = dialogsByFolder.get(folderId);
+        if (dialogs == null) {
+            dialogs = new ArrayList<>();
+            dialogsByFolder.put(folderId, dialogs);
+        }
+        dialogs.add(dialog);
     }
 
     private void addDialogToItsFolder(int index, TLRPC.Dialog dialog) {

@@ -446,12 +446,13 @@ var ghostDontReadMessages by BooleanPref(false)
 var ghostDontReadStories by BooleanPref(false)
 var ghostDontSendOnline by BooleanPref(false)
 var ghostDontSendTyping by BooleanPref(false)
-var ghostMarkReadAfterSend by BooleanPref(true)
-var ghostReadLocally by BooleanPref(true)
+var ghostMarkReadAfterSend by BooleanPref(false)
+var ghostReadLocally by BooleanPref(false)
 var showGhostToggleInHeader by BooleanPref(true)
 var ghostSavedMask by IntegerPref(15)
 
 var saveDeletedMessages by BooleanPref(true)
+var keepAliveForDeletedMessages by BooleanPref(true)
 var saveMessagesHistory by BooleanPref(true)
 var saveDeletedMedia by BooleanPref(true)
 var showDeletedMark by BooleanPref(true)
@@ -473,6 +474,9 @@ fun setGhostModeEnabled(enabled: Boolean) {
         ghostDontReadStories = (mask and 2) != 0
         ghostDontSendOnline = (mask and 4) != 0
         ghostDontSendTyping = (mask and 8) != 0
+        if (ghostDontSendOnline) {
+            com.exteragram.messenger.ayu.AyuGhostController.forceOfflineAllAccounts()
+        }
     } else {
         val currentMask =
             (if (ghostDontReadMessages) 1 else 0) or
@@ -498,6 +502,7 @@ fun toggleGhostMode(): Boolean {
 fun init() {
     loadConfig()
     startServices()
+    org.telegram.messenger.NotificationsService.syncForegroundState()
 }
 
 // todo: remove after 2-3 updates
@@ -552,6 +557,13 @@ private fun migrateTabCounterMode() {
     editor.remove("tabCounter").apply()
 }
 
+private fun migrateGhostDefaults() {
+    if (preferences.getBoolean("ghostDefaultsV2Migrated", false)) return
+    ghostReadLocally = false
+    ghostMarkReadAfterSend = false
+    editor.putBoolean("ghostDefaultsV2Migrated", true).apply()
+}
+
 fun loadConfig() {
     synchronized(sync) {
         if (configLoaded) return
@@ -585,6 +597,7 @@ fun loadConfig() {
         migrateTabCounterMode()
         migrateInlineCurrencyRates()
         migrateInlineResults()
+        migrateGhostDefaults()
 
         TranslatorUtils.ensureTargetLanguageCompatibleWithProvider()
 

@@ -477,6 +477,18 @@ public class ConnectionsManager extends BaseController {
         try {
             String requestName = object.getClass().getSimpleName();
 
+            if (com.exteragram.messenger.ayu.AyuGhostController.shouldBlockOrModifyRequest(currentAccount, object)) {
+                final TLObject dummyResponse = com.exteragram.messenger.ayu.AyuGhostController.createDummyResponse(object);
+                Utilities.stageQueue.postRunnable(() -> {
+                    if (onComplete != null) {
+                        onComplete.run(dummyResponse, null);
+                    } else if (onCompleteTimestamp != null) {
+                        onCompleteTimestamp.run(dummyResponse, null, 0);
+                    }
+                });
+                return;
+            }
+
             TLObject modifiedRequest = hooks.executePreRequestHook(requestName, currentAccount, object);
             if (modifiedRequest == null) {
                 if (BuildVars.LOGS_ENABLED) {
@@ -562,6 +574,7 @@ public class ConnectionsManager extends BaseController {
                     PluginsHooks.PostRequestResult postHookResult = hooks.executePostRequestHook(requestName, currentAccount, resp, error);
                     final TLObject finalResponse = postHookResult.getResponse();
                     final TLRPC.TL_error finalError = postHookResult.getError();
+                    com.exteragram.messenger.ayu.AyuGhostController.onRequestSentOrCompleted(currentAccount, finalObject);
                     Utilities.stageQueue.postRunnable(() -> {
                         if (onComplete != null) {
                             onComplete.run(finalResponse, finalError);
@@ -889,10 +902,15 @@ public class ConnectionsManager extends BaseController {
             }
         }
         if (appResumeCount == 0) {
+            com.exteragram.messenger.ayu.VlessChatManager.lockSuperArchiveSession();
             if (lastPauseTime == 0) {
                 lastPauseTime = System.currentTimeMillis();
             }
-            native_pauseNetwork(currentAccount);
+            if (org.telegram.messenger.NotificationsService.shouldRunForegroundGuard()) {
+                native_resumeNetwork(currentAccount, true);
+            } else {
+                native_pauseNetwork(currentAccount);
+            }
         } else {
             if (appPaused) {
                 return;
@@ -906,6 +924,10 @@ public class ConnectionsManager extends BaseController {
             lastPauseTime = 0;
             native_resumeNetwork(currentAccount, false);
         }
+    }
+
+    public void keepAliveInBackground() {
+        native_resumeNetwork(currentAccount, true);
     }
 
     @Keep

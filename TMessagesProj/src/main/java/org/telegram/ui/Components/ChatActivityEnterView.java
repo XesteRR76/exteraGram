@@ -687,6 +687,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     private ImageView reactionsButton;
     public FrameLayout messageEditTextContainer;
     public FrameLayout textFieldContainer;
+    private TextView writeLockOverlayView;
     public FrameLayout sendButtonContainer;
     private ImageView sendOutlineView;
     public RichMessageLayout.PreviewView richDraftPreview;
@@ -2756,6 +2757,9 @@ public class ChatActivityEnterView extends FrameLayout implements
         textFieldContainer = new FrameLayout(context) {
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
+                if (writeLockOverlayView != null && writeLockOverlayView.getVisibility() == VISIBLE) {
+                    return writeLockOverlayView.dispatchTouchEvent(ev);
+                }
                 if (botWebViewButton != null && botWebViewButton.getVisibility() == VISIBLE) {
                     return botWebViewButton.dispatchTouchEvent(ev);
                 }
@@ -7424,6 +7428,55 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (messageEditText != null) {
             updateSendAsButton(parentFragment != null && parentFragment.getFragmentBeginToShow());
         }
+        updateVlessWriteLockState();
+    }
+
+    public void updateVlessWriteLockState() {
+        if (textFieldContainer == null) {
+            return;
+        }
+        final boolean locked = dialog_id != 0 && com.exteragram.messenger.ayu.VlessChatManager.isWriteLocked(currentAccount, dialog_id);
+        if (locked) {
+            if (writeLockOverlayView == null) {
+                writeLockOverlayView = new TextView(getContext());
+                writeLockOverlayView.setGravity(Gravity.CENTER);
+                writeLockOverlayView.setSingleLine(true);
+                writeLockOverlayView.setEllipsize(TextUtils.TruncateAt.END);
+                writeLockOverlayView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
+                writeLockOverlayView.setTypeface(AndroidUtilities.bold());
+                writeLockOverlayView.setPadding(dp(12), dp(6), dp(12), dp(6));
+                writeLockOverlayView.setClickable(true);
+                writeLockOverlayView.setFocusable(true);
+                writeLockOverlayView.setOnClickListener(v -> showWriteLockBlockedAlert());
+                textFieldContainer.addView(writeLockOverlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            }
+            writeLockOverlayView.setBackgroundColor(getThemedColor(Theme.key_chat_messagePanelBackground));
+            writeLockOverlayView.setTextColor(getThemedColor(Theme.key_text_RedRegular));
+            writeLockOverlayView.setText(com.exteragram.messenger.ayu.VlessChatManager.formatWriteLockBanner(currentAccount, dialog_id));
+            writeLockOverlayView.setVisibility(VISIBLE);
+            writeLockOverlayView.bringToFront();
+            if (messageEditText != null) {
+                messageEditText.clearFocus();
+                AndroidUtilities.hideKeyboard(messageEditText);
+            }
+        } else if (writeLockOverlayView != null) {
+            writeLockOverlayView.setVisibility(GONE);
+        }
+    }
+
+    private void showWriteLockBlockedAlert() {
+        if (parentActivity == null || dialog_id == 0) {
+            return;
+        }
+        new org.telegram.ui.ActionBar.AlertDialog.Builder(parentActivity, resourcesProvider)
+            .setTitle(LocaleController.getString(R.string.VlessWriteLockTitle))
+            .setMessage(
+                com.exteragram.messenger.ayu.VlessChatManager.formatWriteLockBanner(currentAccount, dialog_id)
+                + "\n\n"
+                + LocaleController.getString(R.string.VlessWriteLockUnlockHint)
+            )
+            .setPositiveButton(LocaleController.getString(R.string.OK), null)
+            .show();
     }
 
     public void setChatInfo(TLRPC.ChatFull chatInfo) {
@@ -7970,6 +8023,10 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public boolean sendMessage() {
+        if (com.exteragram.messenger.ayu.VlessChatManager.isWriteLocked(currentAccount, dialog_id)) {
+            showWriteLockBlockedAlert();
+            return false;
+        }
         if (offerRichDraftConversion()) {
             return true;
         }
@@ -7991,6 +8048,10 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     protected boolean sendMessageInternal(boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars, boolean allowConfirm) {
+        if (com.exteragram.messenger.ayu.VlessChatManager.isWriteLocked(currentAccount, dialog_id)) {
+            showWriteLockBlockedAlert();
+            return false;
+        }
         if (offerRichDraftConversion()) {
             return true;
         }

@@ -10,6 +10,7 @@ package com.exteragram.messenger.ayu
 
 import android.text.TextUtils
 import android.util.Pair
+import com.exteragram.messenger.keepAliveForDeletedMessages
 import com.exteragram.messenger.saveDeletedMedia
 import com.exteragram.messenger.saveDeletedMessages
 import com.exteragram.messenger.saveMessagesHistory
@@ -26,6 +27,7 @@ import org.telegram.messenger.ChatObject
 import org.telegram.messenger.DialogObject
 import org.telegram.messenger.FileLoader
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.ImageLocation
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.MessageObject
 import org.telegram.messenger.MessagesController
@@ -149,6 +151,40 @@ object AyuHistoryController {
         scope.launch {
             try {
                 ExteraDatabase.getInstance().ayuHistoryDao().upsertDeleted(entities)
+            } catch (t: Throwable) {
+                FileLog.e(t)
+            }
+        }
+    }
+
+    @JvmStatic
+    fun preloadMediaIfNeeded(accountId: Int, msg: TLRPC.Message?) {
+        if (!saveDeletedMessages || !saveDeletedMedia || !keepAliveForDeletedMessages || msg == null || msg.id == 0) return
+        val media = msg.media ?: return
+        if (media is TLRPC.TL_messageMediaEmpty) return
+        scope.launch {
+            try {
+                val loader = FileLoader.getInstance(accountId)
+                val existing = loader.getPathToMessage(msg, false)
+                if (existing != null && existing.exists() && existing.length() > 0L) return@launch
+                if (media is TLRPC.TL_messageMediaPhoto && media.photo != null) {
+                    val photoSize = FileLoader.getClosestPhotoSizeWithSize(media.photo.sizes, AndroidUtilities.getPhotoSize())
+                    if (photoSize != null) {
+                        val loc = ImageLocation.getForPhoto(photoSize, media.photo)
+                        if (loc != null) {
+                            AndroidUtilities.runOnUIThread {
+                                loader.loadFile(loc, msg, null, FileLoader.PRIORITY_LOW, 1)
+                            }
+                        }
+                    }
+                } else if (media is TLRPC.TL_messageMediaDocument && media.document != null) {
+                    val doc = media.document
+                    if (doc.size in 1..(15L * 1024L * 1024L)) {
+                        AndroidUtilities.runOnUIThread {
+                            loader.loadFile(doc, msg, FileLoader.PRIORITY_LOW, 0)
+                        }
+                    }
+                }
             } catch (t: Throwable) {
                 FileLog.e(t)
             }

@@ -538,6 +538,11 @@ public class ChatActivity extends BaseFragment implements
     private RadialProgressView progressBar;
     private ActionBarMenuItem.Item addContactItem;
     private ActionBarMenuItem.Item clearHistoryItem;
+    private ActionBarMenuItem.Item ayuDeletedArchiveItem;
+    private ActionBarMenuItem.Item ayuForceReadItem;
+    private ActionBarMenuItem.Item vlessWriteLockItem;
+    private ActionBarMenuItem.Item vlessBottomPinItem;
+    private ActionBarMenuItem.Item vlessSpamItem;
     private ActionBarMenuItem.Item viewAsTopics;
     private ActionBarMenuItem.Item closeTopicItem;
     private ActionBarMenuItem.Item openForumItem;
@@ -1945,6 +1950,10 @@ public class ChatActivity extends BaseFragment implements
     private final static int copy_business_link = 65;
     private final static int share_business_link = 66;
     private final static int ayu_deleted_archive = 67;
+    private final static int ayu_force_read = 169;
+    private final static int vless_write_lock = 170;
+    private final static int vless_bottom_pin = 171;
+    private final static int vless_spam_channel = 172;
     private final static int rename_business_link = 67;
     private final static int delete_business_link = 68;
 
@@ -4293,6 +4302,37 @@ public class ChatActivity extends BaseFragment implements
                     showDialog(AlertsCreator.createTTLAlert(getParentActivity(), currentEncryptedChat, themeDelegate).create());
                 } else if (id == ayu_deleted_archive) {
                     com.exteragram.messenger.ayu.DeletedMessagesActivity.open(ChatActivity.this, dialog_id);
+                } else if (id == ayu_force_read) {
+                    com.exteragram.messenger.ayu.AyuGhostController.forceReadDialogOnServer(currentAccount, dialog_id);
+                    if (BulletinFactory.canShowBulletin(ChatActivity.this)) {
+                        BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.done, LocaleController.getString(R.string.AyuForceReadDone)).show();
+                    }
+                } else if (id == vless_write_lock) {
+                    com.exteragram.messenger.ayu.VlessChatManager.showWriteLockPickerDialog(ChatActivity.this, currentAccount, dialog_id, () -> {
+                        if (chatActivityEnterView != null) {
+                            chatActivityEnterView.updateVlessWriteLockState();
+                        }
+                    });
+                } else if (id == vless_bottom_pin) {
+                    boolean nowPinned = com.exteragram.messenger.ayu.VlessChatManager.toggleBottomPin(currentAccount, dialog_id);
+                    updateVlessChatMenuItems();
+                    if (BulletinFactory.canShowBulletin(ChatActivity.this)) {
+                        BulletinFactory.of(ChatActivity.this).createSimpleBulletin(
+                            nowPinned ? R.raw.ic_pin : R.raw.ic_unpin,
+                            LocaleController.getString(nowPinned ? R.string.VlessBottomPinnedToast : R.string.VlessBottomUnpinnedToast)
+                        ).show();
+                    }
+                } else if (id == vless_spam_channel) {
+                    boolean nowSpam = !com.exteragram.messenger.ayu.VlessChatManager.isSpamChannel(currentAccount, dialog_id);
+                    com.exteragram.messenger.ayu.VlessChatManager.setSpamChannel(currentAccount, dialog_id, nowSpam);
+                    updateVlessChatMenuItems();
+                    updateBottomOverlay();
+                    if (BulletinFactory.canShowBulletin(ChatActivity.this)) {
+                        BulletinFactory.of(ChatActivity.this).createSimpleBulletin(
+                            nowSpam ? R.raw.ic_mute : R.raw.done,
+                            LocaleController.getString(nowSpam ? R.string.VlessSpamMovedToast : R.string.VlessSpamRestoredToast)
+                        ).show();
+                    }
                 } else if (id == clear_history || id == delete_chat || id == auto_delete_timer) {
                     if (getParentActivity() == null) {
                         return;
@@ -4888,9 +4928,26 @@ public class ChatActivity extends BaseFragment implements
             if (!isTopic && !ChatObject.isMonoForum(currentChat)) {
                 clearHistoryItem = headerItem.lazilyAddSubItem(clear_history, R.drawable.msg_clear,
                     LocaleController.getString(UserObject.isBotForum(currentUser) ? R.string.ClearAllHistory : R.string.ClearHistory));
+                clearHistoryItem.setOnLongClickListener(v -> {
+                    com.exteragram.messenger.ayu.VlessChatManager.promptToggleSuperArchive(ChatActivity.this, currentAccount, dialog_id);
+                    return true;
+                });
             }
             if (chatMode == MODE_DEFAULT && ExteraConfig.getSaveDeletedMessages()) {
-                headerItem.lazilyAddSubItem(ayu_deleted_archive, R.drawable.msg_delete, LocaleController.getString(R.string.AyuDeletedMessagesArchive));
+                ayuDeletedArchiveItem = headerItem.lazilyAddSubItem(ayu_deleted_archive, R.drawable.msg_delete, LocaleController.getString(R.string.AyuDeletedMessagesArchive));
+                ayuDeletedArchiveItem.setOnLongClickListener(v -> {
+                    com.exteragram.messenger.ayu.VlessChatManager.promptToggleSuperArchive(ChatActivity.this, currentAccount, dialog_id);
+                    return true;
+                });
+            }
+            if (chatMode == MODE_DEFAULT) {
+                ayuForceReadItem = headerItem.lazilyAddSubItem(ayu_force_read, R.drawable.msg_markread, LocaleController.getString(R.string.AyuForceReadNow));
+                vlessWriteLockItem = headerItem.lazilyAddSubItem(vless_write_lock, R.drawable.msg_block, LocaleController.getString(R.string.VlessWriteLockMenu));
+                vlessBottomPinItem = headerItem.lazilyAddSubItem(vless_bottom_pin, R.drawable.msg_pin, LocaleController.getString(R.string.VlessBottomPin));
+                if (dialog_id < 0) {
+                    vlessSpamItem = headerItem.lazilyAddSubItem(vless_spam_channel, R.drawable.msg_mute, LocaleController.getString(R.string.VlessSpamMoveTo));
+                }
+                updateVlessChatMenuItems();
             }
             boolean addedSettings = false;
             if (!isTopic) {
@@ -5034,6 +5091,9 @@ public class ChatActivity extends BaseFragment implements
         actionModeViews.clear();
         selectedMessagesCountTextView = null;
         checkActionBarMenu(false);
+        if (chatActivityEnterView != null) {
+            chatActivityEnterView.updateVlessWriteLockState();
+        }
 
         scrimPaint = new Paint();
 
@@ -9072,6 +9132,15 @@ public class ChatActivity extends BaseFragment implements
             }
         });
         bottomOverlayChatText.setOnLongClickListener(v -> {
+            if (ChatObject.isChannel(currentChat) && !currentChat.megagroup && !(currentChat instanceof TLRPC.TL_channelForbidden) && ChatObject.isNotInChat(currentChat) && !currentChat.join_request) {
+                com.exteragram.messenger.ayu.VlessChatManager.setSpamChannel(currentAccount, dialog_id, true);
+                updateVlessChatMenuItems();
+                updateBottomOverlay();
+                if (BulletinFactory.canShowBulletin(ChatActivity.this)) {
+                    BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.ic_mute, LocaleController.getString(R.string.VlessSpamJoinedSilentToast)).show();
+                }
+                return true;
+            }
             boolean showEnter = false;
             if (currentChat != null && currentChat.megagroup && !currentChat.join_to_send && chatInfo != null && chatInfo.linked_chat_id != 0) {
                 TLRPC.Chat linked = getMessagesController().getChat(chatInfo.linked_chat_id);
@@ -20455,6 +20524,9 @@ public class ChatActivity extends BaseFragment implements
             }
             checkRaiseSensors();
             checkActionBarMenu(false);
+        if (chatActivityEnterView != null) {
+            chatActivityEnterView.updateVlessWriteLockState();
+        }
         }
         if (inPreviewMode) {
             bottomOverlay.setVisibility(View.INVISIBLE);
@@ -20585,7 +20657,22 @@ public class ChatActivity extends BaseFragment implements
             boolean visible = chatInfo.can_delete_channel || !ChatObject.isChannel(currentChat) || currentChat.megagroup && !ChatObject.isPublic(currentChat);
             clearHistoryItem.setVisibility(visible ? View.VISIBLE : View.GONE);
         }
+        updateVlessChatMenuItems();
         checkAndUpdateAvatar();
+    }
+
+    private void updateVlessChatMenuItems() {
+        if (ayuForceReadItem != null) {
+            ayuForceReadItem.setVisibility(ExteraConfig.getGhostDontReadMessages() ? View.VISIBLE : View.GONE);
+        }
+        if (vlessBottomPinItem != null) {
+            boolean bottomPinned = com.exteragram.messenger.ayu.VlessChatManager.isBottomPinned(currentAccount, dialog_id);
+            vlessBottomPinItem.setText(LocaleController.getString(bottomPinned ? R.string.VlessBottomUnpin : R.string.VlessBottomPin));
+        }
+        if (vlessSpamItem != null) {
+            boolean isSpam = com.exteragram.messenger.ayu.VlessChatManager.isSpamChannel(currentAccount, dialog_id);
+            vlessSpamItem.setText(LocaleController.getString(isSpam ? R.string.VlessSpamRemoveFrom : R.string.VlessSpamMoveTo));
+        }
     }
 
     private int getMessageType(MessageObject messageObject) {
@@ -28096,6 +28183,9 @@ public class ChatActivity extends BaseFragment implements
                     if (newChat != null) {
                         currentChat = newChat;
                         checkActionBarMenu(false);
+        if (chatActivityEnterView != null) {
+            chatActivityEnterView.updateVlessWriteLockState();
+        }
                         updateBottomOverlay();
                         if (avatarContainer != null) {
                             avatarContainer.updateSubtitle(true);
@@ -32562,6 +32652,9 @@ public class ChatActivity extends BaseFragment implements
         });
 
         checkActionBarMenu(false);
+        if (chatActivityEnterView != null) {
+            chatActivityEnterView.updateVlessWriteLockState();
+        }
         if (replyImageLocation != null && replyLayout != null) {
             replyLayout.current().image.setImage(ImageLocation.getForObject(replyImageLocation, replyImageLocationObject), "50_50", ImageLocation.getForObject(replyImageThumbLocation, replyImageLocationObject), "50_50_b", null, replyImageSize, replyImageCacheType, replyingMessageObject);
         }

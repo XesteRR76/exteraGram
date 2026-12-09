@@ -2252,6 +2252,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (messages == null || messages.isEmpty()) {
             return 0;
         }
+        if (com.exteragram.messenger.ayu.VlessChatManager.isWriteLocked(currentAccount, peer)) {
+            AndroidUtilities.runOnUIThread(() -> Toast.makeText(ApplicationLoader.applicationContext, com.exteragram.messenger.ayu.VlessChatManager.formatWriteLockBanner(currentAccount, peer), Toast.LENGTH_LONG).show());
+            return 0;
+        }
         int sendResult = 0;
         long myId = getUserConfig().getClientUserId();
         boolean isChannel = false;
@@ -4454,6 +4458,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     private final PluginsHooks hooks = PluginsController.getInstance();
 
     public void sendMessage(SendMessageParams sendMessageParams) {
+        if (sendMessageParams != null && com.exteragram.messenger.ayu.VlessChatManager.isWriteLocked(currentAccount, sendMessageParams.peer)) {
+            final long lockedPeer = sendMessageParams.peer;
+            AndroidUtilities.runOnUIThread(() -> Toast.makeText(ApplicationLoader.applicationContext, com.exteragram.messenger.ayu.VlessChatManager.formatWriteLockBanner(currentAccount, lockedPeer), Toast.LENGTH_LONG).show());
+            return;
+        }
         SendMessageParams modifiedParams = hooks.executeSendMessageHook(currentAccount, sendMessageParams);
         if (modifiedParams != null) {
             sendMessageParams = modifiedParams;
