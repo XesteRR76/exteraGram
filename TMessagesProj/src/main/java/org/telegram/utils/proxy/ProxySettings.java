@@ -276,9 +276,7 @@ public final class ProxySettings {
             return null;
         }
         String trimmed = input.trim();
-        String[] res = trimmed.startsWith("{")
-                ? ConnectionsManager.vlessValidateConfig(trimmed)
-                : ConnectionsManager.vlessParseLink(trimmed);
+        String[] res = ConnectionsManager.vlessValidateConfig(trimmed);
         String json = res != null && res.length > 0 ? res[0] : "";
         String err = res != null && res.length > 1 ? res[1] : "";
         if (outError != null && outError.length > 0) {

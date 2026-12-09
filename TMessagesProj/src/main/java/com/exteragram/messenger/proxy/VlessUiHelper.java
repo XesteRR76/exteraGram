@@ -134,6 +134,8 @@ public final class VlessUiHelper {
         }
 
         private void buildViews(Context context) {
+            suppressUpdates = true;
+            try {
             pasteVlessCell = createActionCell(context, LocaleController.getString(R.string.VlessPasteLinkOrBatch), true);
             pasteVlessCell.setOnClickListener(v -> handleClipboardPaste());
             addView(pasteVlessCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
@@ -299,6 +301,9 @@ public final class VlessUiHelper {
             addView(scopeNoticeCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
             updateDynamicVisibility();
+            } finally {
+                suppressUpdates = false;
+            }
         }
 
         public void bindTestAction(@NonNull OnClickListener listener) {
@@ -427,6 +432,9 @@ public final class VlessUiHelper {
         }
 
         public void setValidationError(String err) {
+            if (errorView == null) {
+                return;
+            }
             if (TextUtils.isEmpty(err)) {
                 errorView.setVisibility(GONE);
                 errorView.setText("");
@@ -437,6 +445,9 @@ public final class VlessUiHelper {
         }
 
         private void showWarnings(List<String> warnings) {
+            if (warningView == null) {
+                return;
+            }
             if (warnings == null || warnings.isEmpty()) {
                 warningView.setVisibility(GONE);
                 warningView.setText("");

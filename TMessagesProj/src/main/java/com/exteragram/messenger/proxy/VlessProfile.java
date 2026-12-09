@@ -304,7 +304,7 @@ public final class VlessProfile {
     }
 
     public static String[] parseAndValidate(String input) {
-        return ConnectionsManager.vlessParseLink(input);
+        return ConnectionsManager.vlessValidateConfig(input);
     }
 
     public static String[] validateJson(String json) {
