@@ -10,7 +10,9 @@ package com.exteragram.messenger.ayu
 
 import android.text.TextUtils
 import android.util.Pair
-import com.exteragram.messenger.ExteraConfig
+import com.exteragram.messenger.saveDeletedMedia
+import com.exteragram.messenger.saveDeletedMessages
+import com.exteragram.messenger.saveMessagesHistory
 import com.exteragram.messenger.api.db.ExteraDatabase
 import com.exteragram.messenger.api.dto.DeletedMessageEntity
 import com.exteragram.messenger.api.dto.EditedMessageEntity
@@ -115,7 +117,7 @@ object AyuHistoryController {
 
     @JvmStatic
     fun saveDeletedMessages(accountId: Int, dialogId: Long, messages: List<TLRPC.Message>?) {
-        if (!ExteraConfig.getSaveDeletedMessages() || dialogId == 0L || messages.isNullOrEmpty()) return
+        if (!saveDeletedMessages || dialogId == 0L || messages.isNullOrEmpty()) return
         ensureLoaded(accountId)
         val delSet = accountDeletedMap(accountId).computeIfAbsent(dialogId) { ConcurrentHashMap.newKeySet() }
         val nowMs = System.currentTimeMillis()
@@ -127,7 +129,7 @@ object AyuHistoryController {
             val senderName = resolveSenderName(accountId, msg, dialogId)
             val text = extractMessageText(msg)
             val mediaType = extractMediaType(msg)
-            val mediaPath = if (ExteraConfig.getSaveDeletedMedia()) copyMediaToArchive(accountId, dialogId, msg) else null
+            val mediaPath = if (saveDeletedMedia) copyMediaToArchive(accountId, dialogId, msg) else null
             entities.add(
                 DeletedMessageEntity(
                     accountId = accountId,
@@ -155,7 +157,7 @@ object AyuHistoryController {
 
     @JvmStatic
     fun preserveTtlMedia(accountId: Int, dialogId: Long, msg: TLRPC.Message?) {
-        if (!ExteraConfig.getSaveDeletedMedia() || msg == null || msg.id == 0) return
+        if (!saveDeletedMedia || msg == null || msg.id == 0) return
         val did = if (dialogId != 0L) dialogId else MessageObject.getDialogId(msg)
         if (did == 0L) return
         val copied = copyMediaToArchive(accountId, did, msg) ?: return
@@ -186,7 +188,7 @@ object AyuHistoryController {
 
     @JvmStatic
     fun saveEditedMessage(accountId: Int, dialogId: Long, oldMsg: TLRPC.Message?, newMsg: TLRPC.Message?) {
-        if (!ExteraConfig.getSaveMessagesHistory() || dialogId == 0L || oldMsg == null || oldMsg.id == 0) return
+        if (!saveMessagesHistory || dialogId == 0L || oldMsg == null || oldMsg.id == 0) return
         ensureLoaded(accountId)
         val oldText = extractMessageText(oldMsg)
         val oldMedia = extractMediaType(oldMsg)

@@ -8,9 +8,13 @@
 
 package com.exteragram.messenger.ayu
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -27,7 +31,6 @@ import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.ChatObject
 import org.telegram.messenger.LocaleController
-import org.telegram.messenger.MediaController
 import org.telegram.messenger.R
 import org.telegram.messenger.UserObject
 import org.telegram.ui.ActionBar.ActionBar
@@ -78,7 +81,7 @@ class DeletedMessagesActivity @JvmOverloads constructor(args: Bundle? = null) : 
             setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setPadding(dp(24f), dp(24f), dp(24f), dp(24f))
             visibility = View.GONE
         }
         root.addView(emptyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER))
@@ -93,7 +96,7 @@ class DeletedMessagesActivity @JvmOverloads constructor(args: Bundle? = null) : 
                 }
             }
         }
-        root.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
+        root.addView(listView, LayoutHelper.createFrameMatchParent())
 
         fragmentView = root
         reloadData()
@@ -151,19 +154,7 @@ class DeletedMessagesActivity @JvmOverloads constructor(args: Bundle? = null) : 
                         }
                     }
                     ACTION_SAVE_MEDIA -> if (mediaFile != null) {
-                        val isImage = item.mediaType.contains("photo")
-                        val isAudio = item.mediaType.contains("voice")
-                        val saveType = when {
-                            isImage -> 0
-                            item.mediaType.contains("video") -> 1
-                            isAudio -> 2
-                            else -> 3
-                        }
-                        MediaController.saveFile(mediaFile.absolutePath, ctx, saveType, mediaFile.name, null) { _ ->
-                            AndroidUtilities.runOnUIThread {
-                                BulletinFactory.of(this).createSimpleBulletin(R.raw.done, LocaleController.getString(R.string.SaveToDownloads)).show()
-                            }
-                        }
+                        saveMediaToDownloads(ctx, mediaFile)
                     }
                     ACTION_OPEN_CHAT -> {
                         val b = Bundle()
@@ -185,6 +176,46 @@ class DeletedMessagesActivity @JvmOverloads constructor(args: Bundle? = null) : 
             .show()
     }
 
+    private fun saveMediaToDownloads(ctx: Context, file: File) {
+        Thread {
+            val ok = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VlessGram")
+                    }
+                    val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    if (uri != null) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            file.inputStream().use { input -> input.copyTo(out) }
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    val dstDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    if (dstDir != null && (dstDir.exists() || dstDir.mkdirs())) {
+                        val dst = File(dstDir, file.name)
+                        AndroidUtilities.copyFile(file, dst)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            } catch (_: Throwable) {
+                false
+            }
+            if (ok) {
+                AndroidUtilities.runOnUIThread {
+                    if (parentActivity != null) {
+                        BulletinFactory.of(this).createSimpleBulletin(R.raw.done, LocaleController.getString(R.string.SaveToDownloads)).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
     private fun resolveChatTitle(item: DeletedMessageEntity): String {
         val chatTitle = if (item.dialogId > 0L) {
             messagesController.getUser(item.dialogId)?.let { UserObject.getUserName(it) } ?: item.senderName
@@ -203,13 +234,13 @@ class DeletedMessagesActivity @JvmOverloads constructor(args: Bundle? = null) : 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val container = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                background = Theme.createRoundRectDrawable(dp(12), getThemedColor(Theme.key_windowBackgroundWhite))
-                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = Theme.createRoundRectDrawable(dp(12f), getThemedColor(Theme.key_windowBackgroundWhite))
+                setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
                 layoutParams = RecyclerView.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT).apply {
-                    leftMargin = dp(12)
-                    rightMargin = dp(12)
-                    topMargin = dp(6)
-                    bottomMargin = dp(4)
+                    leftMargin = dp(12f)
+                    rightMargin = dp(12f)
+                    topMargin = dp(6f)
+                    bottomMargin = dp(4f)
                 }
             }
             val titleView = TextView(ctx).apply {
@@ -220,7 +251,7 @@ class DeletedMessagesActivity @JvmOverloads constructor(args: Bundle? = null) : 
             val bodyView = TextView(ctx).apply {
                 setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText))
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
-                setPadding(0, dp(4), 0, 0)
+                setPadding(0, dp(4f), 0, 0)
             }
             val thumbView = ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -229,11 +260,11 @@ class DeletedMessagesActivity @JvmOverloads constructor(args: Bundle? = null) : 
             val metaView = TextView(ctx).apply {
                 setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
-                setPadding(0, dp(4), 0, 0)
+                setPadding(0, dp(4f), 0, 0)
             }
             container.addView(titleView)
             container.addView(bodyView)
-            container.addView(thumbView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 160, 0, 6, 0, 0))
+            container.addView(thumbView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 160, 0f, 6f, 0f, 0f))
             container.addView(metaView)
             container.tag = HolderViews(titleView, bodyView, thumbView, metaView)
             return RecyclerListView.Holder(container)

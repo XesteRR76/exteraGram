@@ -39,7 +39,7 @@ class EditHistoryBottomSheet private constructor(
         val ctx = context
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(12))
+            setPadding(dp(16f), dp(8f), dp(16f), dp(12f))
         }
 
         val titleView = TextView(ctx).apply {
@@ -47,7 +47,7 @@ class EditHistoryBottomSheet private constructor(
             setTextColor(getThemedColor(Theme.key_dialogTextBlack))
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20f)
             typeface = AndroidUtilities.bold()
-            setPadding(dp(4), dp(4), dp(4), dp(12))
+            setPadding(dp(4f), dp(4f), dp(4f), dp(12f))
         }
         root.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
@@ -59,7 +59,7 @@ class EditHistoryBottomSheet private constructor(
             text = LocaleController.getString(R.string.Loading)
             setTextColor(getThemedColor(Theme.key_dialogTextGray3))
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
         }
         entriesContainer.addView(loadingView)
 
@@ -74,7 +74,7 @@ class EditHistoryBottomSheet private constructor(
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
             typeface = AndroidUtilities.bold()
             gravity = Gravity.END
-            setPadding(dp(12), dp(12), dp(12), dp(6))
+            setPadding(dp(12f), dp(12f), dp(12f), dp(6f))
             setOnClickListener { dismiss() }
         }
         root.addView(closeBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
@@ -112,8 +112,8 @@ class EditHistoryBottomSheet private constructor(
         val ctx = context ?: return
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = Theme.createRoundRectDrawable(dp(12), getThemedColor(Theme.key_windowBackgroundGray))
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = Theme.createRoundRectDrawable(dp(12f), getThemedColor(Theme.key_windowBackgroundGray))
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
         }
 
         val timeFormatted = if (dateSec > 0) {
@@ -145,7 +145,7 @@ class EditHistoryBottomSheet private constructor(
             this.text = bodyText
             setTextColor(getThemedColor(Theme.key_dialogTextBlack))
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, dp(4f), 0, 0)
             setTextIsSelectable(true)
         }
         card.addView(bodyView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
@@ -157,7 +157,7 @@ class EditHistoryBottomSheet private constructor(
         }
 
         val lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT)
-        lp.bottomMargin = dp(8)
+        lp.bottomMargin = dp(8f)
         entriesContainer.addView(card, lp)
     }
 
