@@ -3176,6 +3176,16 @@ public class ChatActivityEnterView extends FrameLayout implements
                                     });
                                     return true;
                                 }
+                                if (com.exteragram.messenger.ExteraConfig.getAskBeforeSendingVoice() && !isInScheduleMode()) {
+                                    if (slideText != null) {
+                                        slideText.setEnabled(false);
+                                    }
+                                    delegate.toggleVideoRecordingPause();
+                                    recordingAudioVideo = false;
+                                    messageTransitionIsRunning = false;
+                                    confirmAyuSend(LocaleController.getString(R.string.AyuConfirmSendVoice), () -> sendMessageInternal(true, 0, 0, 0, false));
+                                    return true;
+                                }
                                 delegate.needStartRecordVideo(1, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
                                 sendButton.setEffect(effectId = 0);
                             } else {
@@ -3201,6 +3211,27 @@ public class ChatActivityEnterView extends FrameLayout implements
                                     AlertsCreator.ensurePaidMessageConfirmation(currentAccount, dialog_id, 1, payStars -> {
                                         sendMessageInternal(true, 0, 0, payStars, false);
                                     });
+                                    return true;
+                                }
+                                if (com.exteragram.messenger.ExteraConfig.getAskBeforeSendingVoice() && !isInScheduleMode()) {
+                                    if (isInVideoMode()) {
+                                        if (slideText != null) {
+                                            slideText.setEnabled(false);
+                                        }
+                                        delegate.toggleVideoRecordingPause();
+                                    } else {
+                                        if (sendButtonVisible) {
+                                            calledRecordRunnable = true;
+                                        }
+                                        MediaController.getInstance().toggleRecordingPause(voiceOnce);
+                                        delegate.needStartRecordAudio(0);
+                                        if (slideText != null) {
+                                            slideText.setEnabled(false);
+                                        }
+                                    }
+                                    recordingAudioVideo = false;
+                                    messageTransitionIsRunning = false;
+                                    confirmAyuSend(LocaleController.getString(R.string.AyuConfirmSendVoice), () -> sendMessageInternal(true, 0, 0, 0, false));
                                     return true;
                                 }
                                 MediaController.getInstance().stopRecording(isInScheduleMode() ? 3 : 1, true, 0, voiceOnce, 0);
@@ -3299,6 +3330,16 @@ public class ChatActivityEnterView extends FrameLayout implements
                                     return true;
                                 }
                                 CameraController.getInstance().cancelOnInitRunnable(onFinishInitCameraRunnable);
+                                if (com.exteragram.messenger.ExteraConfig.getAskBeforeSendingVoice() && !isInScheduleMode()) {
+                                    if (slideText != null) {
+                                        slideText.setEnabled(false);
+                                    }
+                                    delegate.toggleVideoRecordingPause();
+                                    recordingAudioVideo = false;
+                                    messageTransitionIsRunning = false;
+                                    confirmAyuSend(LocaleController.getString(R.string.AyuConfirmSendVoice), () -> sendMessageInternal(true, 0, 0, 0, false));
+                                    return true;
+                                }
                                 delegate.needStartRecordVideo(1, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
                                 sendButton.setEffect(effectId = 0);
                             } else if (!sendVoiceEnabled) {
@@ -3320,6 +3361,20 @@ public class ChatActivityEnterView extends FrameLayout implements
                                 }
                                 if (recordingAudioVideo && isInScheduleMode()) {
                                     AlertsCreator.createScheduleDatePickerDialog(parentActivity, parentFragment.getDialogId(), (notify, scheduleDate, scheduleRepeatPeriod) -> MediaController.getInstance().stopRecording(1, notify, scheduleDate, false, 0), () -> MediaController.getInstance().stopRecording(0, false, 0, false, 0), resourcesProvider);
+                                }
+                                if (com.exteragram.messenger.ExteraConfig.getAskBeforeSendingVoice() && !isInScheduleMode()) {
+                                    if (sendButtonVisible) {
+                                        calledRecordRunnable = true;
+                                    }
+                                    MediaController.getInstance().toggleRecordingPause(voiceOnce);
+                                    delegate.needStartRecordAudio(0);
+                                    if (slideText != null) {
+                                        slideText.setEnabled(false);
+                                    }
+                                    recordingAudioVideo = false;
+                                    messageTransitionIsRunning = false;
+                                    confirmAyuSend(LocaleController.getString(R.string.AyuConfirmSendVoice), () -> sendMessageInternal(true, 0, 0, 0, false));
+                                    return true;
                                 }
                                 delegate.needStartRecordAudio(0);
                                 MediaController.getInstance().stopRecording(isInScheduleMode() ? 3 : 1, true, 0, voiceOnce, 0);
@@ -7967,6 +8022,12 @@ public class ChatActivityEnterView extends FrameLayout implements
             })) {
                 return;
             }
+            if (allowConfirmFinal && com.exteragram.messenger.ExteraConfig.getAskBeforeSendingVoice() && (videoToSendMessageObject != null || audioToSend != null)) {
+                confirmAyuSend(LocaleController.getString(R.string.AyuConfirmSendVoice), () -> {
+                    sendMessageInternal(notify, scheduleDate, scheduleRepeatPeriod, payStars, false);
+                });
+                return;
+            }
             dismissSendPreviewSent = true;
             if (videoToSendMessageObject != null) {
                 delegate.needStartRecordVideo(4, notify, scheduleDate, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, payStars);
@@ -8114,6 +8175,20 @@ public class ChatActivityEnterView extends FrameLayout implements
             send.run();
             return false;
         }
+    }
+
+    private void confirmAyuSend(String message, Runnable onConfirm) {
+        Context ctx = parentActivity != null ? parentActivity : getContext();
+        if (ctx == null) {
+            onConfirm.run();
+            return;
+        }
+        new AlertDialog.Builder(ctx, resourcesProvider)
+                .setTitle(LocaleController.getString(R.string.AyuConfirmSendTitle))
+                .setMessage(message)
+                .setPositiveButton(LocaleController.getString(R.string.Send), (d, w) -> onConfirm.run())
+                .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                .show();
     }
 
     protected boolean showConfirmAlert(Runnable onConfirmed) {
@@ -13175,7 +13250,11 @@ public class ChatActivityEnterView extends FrameLayout implements
                             }
                         };
                         if (!showConfirmAlert(runnable)) {
-                            runnable.run();
+                            if (com.exteragram.messenger.ExteraConfig.getAskBeforeSendingGif()) {
+                                confirmAyuSend(LocaleController.getString(R.string.AyuConfirmSendGif), runnable);
+                            } else {
+                                runnable.run();
+                            }
                         }
                     });
                 }
@@ -13451,7 +13530,11 @@ public class ChatActivityEnterView extends FrameLayout implements
                     MediaDataController.getInstance(currentAccount).addRecentSticker(MediaDataController.TYPE_IMAGE, parent, sticker, (int) (System.currentTimeMillis() / 1000), false);
                 };
                 if (!showConfirmAlert(runnable)) {
-                    runnable.run();
+                    if (com.exteragram.messenger.ExteraConfig.getAskBeforeSendingSticker()) {
+                        confirmAyuSend(LocaleController.getString(R.string.AyuConfirmSendSticker), runnable);
+                    } else {
+                        runnable.run();
+                    }
                 }
             });
         }

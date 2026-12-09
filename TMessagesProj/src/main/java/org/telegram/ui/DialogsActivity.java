@@ -524,6 +524,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private ValueAnimator contactsAlphaAnimator;
     private ViewPage[] viewPages;
     private ActionBarMenuItem passcodeItem;
+    private ActionBarMenuItem ghostItem;
     private ActionBarMenuItem downloadsItem;
     private DownloadProgressIcon downloadProgressIcon;
     private boolean downloadsItemVisible;
@@ -3449,12 +3450,21 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             passcodeItem = menu.addItem(1, R.drawable.outline_header_lock_24);
             passcodeItem.setContentDescription(getString(R.string.AccDescrPasscodeLock));
 
+            ghostItem = menu.addItem(5, R.drawable.msg_stories_stealth);
+            ghostItem.setContentDescription(LocaleController.getString(R.string.AyuGhostMode));
+            ghostItem.setOnClickListener(v -> toggleGhostModeFromHeader());
+            ghostItem.setOnLongClickListener(v -> {
+                presentFragment(new com.exteragram.messenger.preferences.AyuPreferencesActivity());
+                return true;
+            });
+
             downloadsItem = menu.addItem(3, new ColorDrawable(Color.TRANSPARENT));
             downloadsItem.addView(downloadProgressIcon = new DownloadProgressIcon(currentAccount, context));
             downloadsItem.setContentDescription(getString(R.string.DownloadsTabs));
             downloadsItem.setVisibility(View.GONE);
 
             updateProxyButton(false, false);
+            updateGhostButton();
         }
 
         fragmentSearchField = new FragmentSearchField(context, resourceProvider) {
@@ -7543,6 +7553,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         updateVisibleRows(0, false);
         updateProxyButton(false, true);
+        updateGhostButton();
         updateStoriesVisibility(false);
         checkSuggestClearDatabase();
         checkUi_mainTabsVisible();
@@ -14031,6 +14042,29 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             ApplicationLoader.applicationLoaderInstance.addItemOptions(io);
         }
 
+        io.addGap();
+        io.addChecked(
+                ExteraConfig.isGhostModeEnabled(),
+                R.drawable.msg_stories_stealth,
+                LocaleController.getString(R.string.AyuGhostMode),
+                () -> {
+                    io.dismiss();
+                    toggleGhostModeFromHeader();
+                },
+                () -> {
+                    io.dismiss();
+                    presentFragment(new com.exteragram.messenger.preferences.AyuPreferencesActivity());
+                }
+        );
+        io.add(
+                R.drawable.msg_secret,
+                LocaleController.getString(R.string.AyuPreferencesTitle),
+                () -> {
+                    io.dismiss();
+                    presentFragment(new com.exteragram.messenger.preferences.AyuPreferencesActivity());
+                }
+        );
+
         if (proxyMenuSubItem != null) {
             ThemeBind.textColor(proxyMenuSubItem.subtextView, Theme.key_groupcreate_sectionText, getResourceProvider());
             proxyMenuSubItem.setOnClickListener(v -> {
@@ -14364,6 +14398,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         checkUi_itemDownloadsVisibility();
         checkUi_itemSpeedVisibility();
         checkUi_itemPasscodeVisibility();
+        checkUi_itemGhostVisibility();
         checkUi_itemSearchVisibility();
     }
 
@@ -14401,6 +14436,44 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
         final float factor = factor0 * factor1 * factor2 * factor3;
         FragmentFloatingButton.setAnimatedVisibility(passcodeItem, factor);
+    }
+
+    private void checkUi_itemGhostVisibility() {
+        if (ghostItem == null) {
+            return;
+        }
+        final float factor0 = ExteraConfig.getShowGhostToggleInHeader() ? 1 : 0;
+        final float factor1 = 1f - animatorSearchVisible.getFloatValue();
+        final float factor2 = 1f - getRightSlidingProgress();
+        final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
+        final float factor = factor0 * factor1 * factor2 * factor3;
+        FragmentFloatingButton.setAnimatedVisibility(ghostItem, factor);
+    }
+
+    private void updateGhostButton() {
+        if (ghostItem == null) {
+            return;
+        }
+        final boolean enabled = ExteraConfig.isGhostModeEnabled();
+        if (ghostItem.getIconView() != null) {
+            ghostItem.getIconView().setColorFilter(new PorterDuffColorFilter(
+                    getThemedColor(enabled ? Theme.key_windowBackgroundWhiteBlueHeader : Theme.key_actionBarDefaultIcon),
+                    PorterDuff.Mode.SRC_IN
+            ));
+            ghostItem.getIconView().setAlpha(enabled ? 1f : 0.55f);
+        }
+        checkUi_itemGhostVisibility();
+    }
+
+    private void toggleGhostModeFromHeader() {
+        final boolean enabled = ExteraConfig.toggleGhostMode();
+        updateGhostButton();
+        if (BulletinFactory.canShowBulletin(this)) {
+            BulletinFactory.of(this).createSimpleBulletin(
+                    enabled ? R.raw.done : R.raw.info,
+                    LocaleController.getString(enabled ? R.string.AyuGhostModeEnabled : R.string.AyuGhostModeDisabled)
+            ).show();
+        }
     }
 
     private void checkUi_itemDownloadsVisibility() {

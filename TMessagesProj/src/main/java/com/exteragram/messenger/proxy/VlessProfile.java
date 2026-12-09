@@ -262,6 +262,121 @@ public final class VlessProfile {
         }
     }
 
+    public String getFmJson() {
+        Object fm = root.opt("fm");
+        if (fm == null || fm == JSONObject.NULL) {
+            return "";
+        }
+        return fm.toString();
+    }
+
+    public boolean setFmJson(String rawJson) {
+        if (TextUtils.isEmpty(rawJson) || TextUtils.isEmpty(rawJson.trim())) {
+            root.remove("fm");
+            return true;
+        }
+        try {
+            Object parsed = new org.json.JSONTokener(rawJson.trim()).nextValue();
+            if (!(parsed instanceof JSONObject)) {
+                return false;
+            }
+            JSONObject obj = (JSONObject) parsed;
+            if (obj.length() == 0) {
+                root.remove("fm");
+            } else {
+                root.put("fm", obj);
+            }
+            return true;
+        } catch (JSONException ignored) {
+            return false;
+        }
+    }
+
+    public static final String FRAG_MODE_OFF = "off";
+    public static final String FRAG_MODE_FRAGMENT = "fragment";
+    public static final String FRAG_MODE_CUSTOM = "custom";
+
+    public String getFragmentMode() {
+        JSONObject fm = root.optJSONObject("fm");
+        if (fm == null || fm.length() == 0) {
+            return FRAG_MODE_OFF;
+        }
+        if (fm.length() == 1 && fm.has("tcp")) {
+            org.json.JSONArray tcp = fm.optJSONArray("tcp");
+            if (tcp != null && tcp.length() == 1) {
+                JSONObject item = tcp.optJSONObject(0);
+                if (item != null && "fragment".equalsIgnoreCase(item.optString("type")) && item.length() <= 2) {
+                    return FRAG_MODE_FRAGMENT;
+                }
+            }
+        }
+        return FRAG_MODE_CUSTOM;
+    }
+
+    private JSONObject getFragmentSettings() {
+        JSONObject fm = root.optJSONObject("fm");
+        if (fm == null) {
+            return null;
+        }
+        org.json.JSONArray tcp = fm.optJSONArray("tcp");
+        if (tcp == null) {
+            return null;
+        }
+        for (int i = 0; i < tcp.length(); i++) {
+            JSONObject item = tcp.optJSONObject(i);
+            if (item != null && "fragment".equalsIgnoreCase(item.optString("type"))) {
+                return item.optJSONObject("settings");
+            }
+        }
+        return null;
+    }
+
+    private static String optNonNull(JSONObject obj, String key) {
+        if (obj == null || obj.isNull(key)) {
+            return "";
+        }
+        return obj.optString(key, "");
+    }
+
+    public String getFragmentPackets() {
+        return optNonNull(getFragmentSettings(), "packets");
+    }
+
+    public String getFragmentLength() {
+        return optNonNull(getFragmentSettings(), "length");
+    }
+
+    public String getFragmentDelay() {
+        return optNonNull(getFragmentSettings(), "delay");
+    }
+
+    public String getFragmentMaxSplit() {
+        return optNonNull(getFragmentSettings(), "maxSplit");
+    }
+
+    public void setFragmentConfig(String packets, String length, String delay, String maxSplit) {
+        try {
+            JSONObject settings = new JSONObject();
+            if (!TextUtils.isEmpty(packets)) settings.put("packets", packets.trim());
+            if (!TextUtils.isEmpty(length)) settings.put("length", length.trim());
+            if (!TextUtils.isEmpty(delay)) settings.put("delay", delay.trim());
+            if (!TextUtils.isEmpty(maxSplit)) settings.put("maxSplit", maxSplit.trim());
+            if (settings.length() == 0) {
+                root.remove("fm");
+                return;
+            }
+            JSONObject mask = new JSONObject();
+            mask.put("type", "fragment");
+            mask.put("settings", settings);
+            org.json.JSONArray tcp = new org.json.JSONArray();
+            tcp.put(mask);
+            JSONObject fm = new JSONObject();
+            fm.put("tcp", tcp);
+            root.put("fm", fm);
+        } catch (JSONException ignored) {
+        }
+    }
+
     public List<String> getWarnings() {
         List<String> list = new ArrayList<>();
         JSONArray arr = root.optJSONArray("warnings");

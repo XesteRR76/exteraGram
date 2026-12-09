@@ -441,6 +441,60 @@ var pluginsStaticAnalysis by BooleanPref(true)
 var pinnedPlugins by StringSetPref(emptySet())
 var useSystemIconShape by BooleanPref(true)
 
+// AyuGram / Privacy & Ghost Mode
+var ghostDontReadMessages by BooleanPref(false)
+var ghostDontReadStories by BooleanPref(false)
+var ghostDontSendOnline by BooleanPref(false)
+var ghostDontSendTyping by BooleanPref(false)
+var ghostMarkReadAfterSend by BooleanPref(true)
+var ghostReadLocally by BooleanPref(true)
+var showGhostToggleInHeader by BooleanPref(true)
+var ghostSavedMask by IntegerPref(15)
+
+var saveDeletedMessages by BooleanPref(true)
+var saveMessagesHistory by BooleanPref(true)
+var saveDeletedMedia by BooleanPref(true)
+var showDeletedMark by BooleanPref(true)
+
+var askBeforeSendingSticker by BooleanPref(false)
+var askBeforeSendingGif by BooleanPref(false)
+var askBeforeSendingVoice by BooleanPref(false)
+var askBeforeCall by BooleanPref(false)
+
+var bypassNoForwards by BooleanPref(false)
+
+fun isGhostModeEnabled(): Boolean =
+    ghostDontReadMessages || ghostDontReadStories || ghostDontSendOnline || ghostDontSendTyping
+
+fun setGhostModeEnabled(enabled: Boolean) {
+    if (enabled) {
+        val mask = if (ghostSavedMask == 0) 15 else ghostSavedMask
+        ghostDontReadMessages = (mask and 1) != 0
+        ghostDontReadStories = (mask and 2) != 0
+        ghostDontSendOnline = (mask and 4) != 0
+        ghostDontSendTyping = (mask and 8) != 0
+    } else {
+        val currentMask =
+            (if (ghostDontReadMessages) 1 else 0) or
+            (if (ghostDontReadStories) 2 else 0) or
+            (if (ghostDontSendOnline) 4 else 0) or
+            (if (ghostDontSendTyping) 8 else 0)
+        if (currentMask != 0) {
+            ghostSavedMask = currentMask
+        }
+        ghostDontReadMessages = false
+        ghostDontReadStories = false
+        ghostDontSendOnline = false
+        ghostDontSendTyping = false
+    }
+}
+
+fun toggleGhostMode(): Boolean {
+    val next = !isGhostModeEnabled()
+    setGhostModeEnabled(next)
+    return next
+}
+
 fun init() {
     loadConfig()
     startServices()

@@ -11149,7 +11149,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 flagSecure = new FlagSecureReason(window, () ->
                     currentMessageObject != null && currentMessageObject.messageOwner != null && (
                         currentMessageObject.type == MessageObject.TYPE_PAID_MEDIA && (groupMedia == null || !groupMedia.hidden) ||
-                        currentMessageObject.messageOwner.noforwards && !currentMessageObject.isEphemeral() ||
+                        MessageObject.isMessageNoForwards(currentMessageObject.messageOwner) && !currentMessageObject.isEphemeral() ||
                         currentMessageObject.isVoiceOnce() ||
                         currentMessageObject.hasRevealedExtendedMedia()
                     )
@@ -16562,25 +16562,28 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return "";
         } else if (current.scheduled && current.messageOwner.date == 0x7FFFFFFE) {
             return "";
-        } else if (current.realDate != 0) {
-            return LocaleController.formatSmallDateChat(current.realDate) + ", " + LocaleController.getInstance().getFormatterDay().format((long) (current.realDate) * 1000);
+        }
+        CharSequence result;
+        if (current.realDate != 0) {
+            result = LocaleController.formatSmallDateChat(current.realDate) + ", " + LocaleController.getInstance().getFormatterDay().format((long) (current.realDate) * 1000);
         } else if (current.isRepostPreview) {
-            return LocaleController.formatSmallDateChat(message.messageOwner.date) + ", " + LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
+            result = LocaleController.formatSmallDateChat(message.messageOwner.date) + ", " + LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
         } else if (edited) {
             boolean replaceEditedWithIcon = ExteraConfig.getReplaceEditedWithIcon();
             if (AppGlobalConfig.getInstance(current.currentAccount).messagePrimaryEditedDate.get()) {
                 if (editDate == 0 && current.isEditing()) {
                     editDate = ConnectionsManager.getInstance(current.currentAccount).getCurrentTime();
                 }
-                return replaceEditedWithIcon ?
+                result = replaceEditedWithIcon ?
                         new SpannableStringBuilder(ChatUtils.getEditedIcon())
                                 .append(" ")
                                 .append(LocaleController.formatDateAudio(editDate, true)) :
                         LocaleController.formatPmEditedDate(editDate);
+            } else {
+                result = new SpannableStringBuilder(replaceEditedWithIcon ? ChatUtils.getEditedIcon() : getString(R.string.EditedMessage))
+                        .append(" ")
+                        .append(LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000));
             }
-            return new SpannableStringBuilder(replaceEditedWithIcon ? ChatUtils.getEditedIcon() : getString(R.string.EditedMessage))
-                    .append(" ")
-                    .append(LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000));
         } else if (current.isSaved && current.messageOwner.fwd_from != null && (current.messageOwner.fwd_from.date != 0 || current.messageOwner.fwd_from.saved_date != 0)
                 // A widget keeps its time alone in Saved Messages: the pill over its corner stays short.
                 && !(MessageObject.getMedia(current.messageOwner) instanceof TLRPC.TL_messageMediaWidget)) {
@@ -16588,9 +16591,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (date == 0) {
                 date = current.messageOwner.fwd_from.date;
             }
-            return LocaleController.formatSeenDate(date);
+            result = LocaleController.formatSeenDate(date);
+        } else {
+            result = LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
         }
-        return LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
+        if (ExteraConfig.getShowDeletedMark()
+                && com.exteragram.messenger.ayu.AyuHistoryController.isDeleted(current.currentAccount, current.getDialogId(), current.getId())) {
+            return new SpannableStringBuilder(getString(R.string.AyuDeletedBadge))
+                    .append(" · ")
+                    .append(result);
+        }
+        return result;
     }
 
     void measureTime(MessageObject messageObject) {

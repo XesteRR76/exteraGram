@@ -107,6 +107,17 @@ public final class VlessUiHelper {
         private EditTextBoldCursor sidField;
         private OutlineTextContainerView spxContainer;
         private EditTextBoldCursor spxField;
+        private TextSettingsCell fragModeSelectorCell;
+        private OutlineTextContainerView fragPacketsContainer;
+        private EditTextBoldCursor fragPacketsField;
+        private OutlineTextContainerView fragLengthContainer;
+        private EditTextBoldCursor fragLengthField;
+        private OutlineTextContainerView fragDelayContainer;
+        private EditTextBoldCursor fragDelayField;
+        private OutlineTextContainerView fragMaxSplitContainer;
+        private EditTextBoldCursor fragMaxSplitField;
+        private OutlineTextContainerView fmRawContainer;
+        private EditTextBoldCursor fmRawField;
 
         private TextView errorView;
         private TextView warningView;
@@ -122,6 +133,7 @@ public final class VlessUiHelper {
         private String selectedSecurity = "reality";
         private String selectedFlow = "";
         private String selectedMode = "auto";
+        private String selectedFragMode = VlessProfile.FRAG_MODE_OFF;
         private boolean suppressUpdates;
 
         public VlessEditorPanel(@NonNull BaseFragment fragment, @NonNull Runnable onValidityChanged, @NonNull ImportCallback onImportedFromExternal) {
@@ -277,6 +289,77 @@ public final class VlessUiHelper {
             spxField = createEditField(context, spxContainer, LocaleController.getString(R.string.VlessRealitySpx), false);
             addFieldView(spxContainer, 12);
 
+            fragModeSelectorCell = createSelectorCell(context, LocaleController.getString(R.string.VlessFragMode), formatFragMode(selectedFragMode));
+            fragModeSelectorCell.setOnClickListener(v -> cycleOrPickOption(
+                    LocaleController.getString(R.string.VlessFragMode),
+                    new String[]{
+                            LocaleController.getString(R.string.VlessFragModeOff),
+                            LocaleController.getString(R.string.VlessFragModeFragment),
+                            LocaleController.getString(R.string.VlessFragModeCustom)
+                    },
+                    new String[]{VlessProfile.FRAG_MODE_OFF, VlessProfile.FRAG_MODE_FRAGMENT, VlessProfile.FRAG_MODE_CUSTOM},
+                    selectedFragMode,
+                    val -> {
+                        selectedFragMode = val;
+                        fragModeSelectorCell.setTextAndValue(LocaleController.getString(R.string.VlessFragMode), formatFragMode(val), true);
+                        if (VlessProfile.FRAG_MODE_FRAGMENT.equals(val)
+                                && TextUtils.isEmpty(fragPacketsField.getText())
+                                && TextUtils.isEmpty(fragLengthField.getText())
+                                && TextUtils.isEmpty(fragDelayField.getText())
+                                && TextUtils.isEmpty(fragMaxSplitField.getText())) {
+                            suppressUpdates = true;
+                            try {
+                                fragPacketsField.setText("tlshello");
+                                fragLengthField.setText("6-12");
+                                fragDelayField.setText("0");
+                                fragMaxSplitField.setText("6-12");
+                                syncContainerVisuals();
+                            } finally {
+                                suppressUpdates = false;
+                            }
+                        } else if (VlessProfile.FRAG_MODE_CUSTOM.equals(val) && TextUtils.isEmpty(fmRawField.getText())) {
+                            String p = fragPacketsField.getText().toString().trim();
+                            String l = fragLengthField.getText().toString().trim();
+                            String d = fragDelayField.getText().toString().trim();
+                            String m = fragMaxSplitField.getText().toString().trim();
+                            if (!TextUtils.isEmpty(p) || !TextUtils.isEmpty(l) || !TextUtils.isEmpty(d) || !TextUtils.isEmpty(m)) {
+                                VlessProfile tmp = VlessProfile.createDefault();
+                                tmp.setFragmentConfig(p, l, d, m);
+                                suppressUpdates = true;
+                                try {
+                                    fmRawField.setText(tmp.getFmJson());
+                                    syncContainerVisuals();
+                                } finally {
+                                    suppressUpdates = false;
+                                }
+                            }
+                        }
+                        updateDynamicVisibility();
+                        onValidityChanged.run();
+                    }
+            ));
+            addView(fragModeSelectorCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
+
+            fragPacketsContainer = new OutlineTextContainerView(context);
+            fragPacketsField = createEditField(context, fragPacketsContainer, LocaleController.getString(R.string.VlessFragPackets), false);
+            addFieldView(fragPacketsContainer, 12);
+
+            fragLengthContainer = new OutlineTextContainerView(context);
+            fragLengthField = createEditField(context, fragLengthContainer, LocaleController.getString(R.string.VlessFragLength), false);
+            addFieldView(fragLengthContainer, 12);
+
+            fragDelayContainer = new OutlineTextContainerView(context);
+            fragDelayField = createEditField(context, fragDelayContainer, LocaleController.getString(R.string.VlessFragDelay), false);
+            addFieldView(fragDelayContainer, 12);
+
+            fragMaxSplitContainer = new OutlineTextContainerView(context);
+            fragMaxSplitField = createEditField(context, fragMaxSplitContainer, LocaleController.getString(R.string.VlessFragMaxSplit), false);
+            addFieldView(fragMaxSplitContainer, 12);
+
+            fmRawContainer = new OutlineTextContainerView(context);
+            fmRawField = createEditField(context, fmRawContainer, LocaleController.getString(R.string.VlessFmRaw), false);
+            addFieldView(fmRawContainer, 12);
+
             warningView = new TextView(context);
             warningView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
             ThemeBind.textColor(warningView, Theme.key_windowBackgroundWhiteGrayText4);
@@ -343,6 +426,14 @@ public final class VlessUiHelper {
                 sidField.setText(profile.getSid());
                 spxField.setText(profile.getSpx());
 
+                selectedFragMode = profile.getFragmentMode();
+                fragModeSelectorCell.setTextAndValue(LocaleController.getString(R.string.VlessFragMode), formatFragMode(selectedFragMode), true);
+                fragPacketsField.setText(profile.getFragmentPackets());
+                fragLengthField.setText(profile.getFragmentLength());
+                fragDelayField.setText(profile.getFragmentDelay());
+                fragMaxSplitField.setText(profile.getFragmentMaxSplit());
+                fmRawField.setText(profile.getFmJson());
+
                 syncContainerVisuals();
                 updateDynamicVisibility();
                 showWarnings(profile.getWarnings());
@@ -400,6 +491,25 @@ public final class VlessUiHelper {
                 backingProfile.setPbk(pbkField.getText().toString().trim());
                 backingProfile.setSid(sidField.getText().toString().trim());
                 backingProfile.setSpx(spxField.getText().toString().trim());
+            }
+
+            if (VlessProfile.FRAG_MODE_FRAGMENT.equals(selectedFragMode)) {
+                backingProfile.setFragmentConfig(
+                        fragPacketsField.getText().toString().trim(),
+                        fragLengthField.getText().toString().trim(),
+                        fragDelayField.getText().toString().trim(),
+                        fragMaxSplitField.getText().toString().trim()
+                );
+            } else if (VlessProfile.FRAG_MODE_CUSTOM.equals(selectedFragMode)) {
+                String rawFm = fmRawField.getText().toString().trim();
+                if (!backingProfile.setFmJson(rawFm)) {
+                    String err = LocaleController.getString(R.string.VlessErrInvalidFmJson);
+                    setValidationError(err);
+                    if (outError != null && outError.length > 0) outError[0] = err;
+                    return "";
+                }
+            } else {
+                backingProfile.setFmJson("");
             }
 
             String[] res = ConnectionsManager.vlessValidateConfig(backingProfile.toJsonString());
@@ -474,6 +584,14 @@ public final class VlessUiHelper {
             pbkContainer.setVisibility(isReality ? VISIBLE : GONE);
             sidContainer.setVisibility(isReality ? VISIBLE : GONE);
             spxContainer.setVisibility(isReality ? VISIBLE : GONE);
+
+            boolean isFragStructured = VlessProfile.FRAG_MODE_FRAGMENT.equals(selectedFragMode);
+            boolean isFragCustom = VlessProfile.FRAG_MODE_CUSTOM.equals(selectedFragMode);
+            fragPacketsContainer.setVisibility(isFragStructured ? VISIBLE : GONE);
+            fragLengthContainer.setVisibility(isFragStructured ? VISIBLE : GONE);
+            fragDelayContainer.setVisibility(isFragStructured ? VISIBLE : GONE);
+            fragMaxSplitContainer.setVisibility(isFragStructured ? VISIBLE : GONE);
+            fmRawContainer.setVisibility(isFragCustom ? VISIBLE : GONE);
         }
 
         private void handleClipboardPaste() {
@@ -607,6 +725,11 @@ public final class VlessUiHelper {
             animateContainer(pbkContainer, pbkField, pbkField.hasFocus(), false);
             animateContainer(sidContainer, sidField, sidField.hasFocus(), false);
             animateContainer(spxContainer, spxField, spxField.hasFocus(), false);
+            animateContainer(fragPacketsContainer, fragPacketsField, fragPacketsField.hasFocus(), false);
+            animateContainer(fragLengthContainer, fragLengthField, fragLengthField.hasFocus(), false);
+            animateContainer(fragDelayContainer, fragDelayField, fragDelayField.hasFocus(), false);
+            animateContainer(fragMaxSplitContainer, fragMaxSplitField, fragMaxSplitField.hasFocus(), false);
+            animateContainer(fmRawContainer, fmRawField, fmRawField.hasFocus(), false);
         }
 
         private static void animateContainer(OutlineTextContainerView c, EditTextBoldCursor e, boolean focused, boolean animated) {
@@ -653,6 +776,16 @@ public final class VlessUiHelper {
 
         private static String formatFlow(String raw) {
             return TextUtils.isEmpty(raw) ? LocaleController.getString(R.string.VlessFlowNone) : raw;
+        }
+
+        private static String formatFragMode(String mode) {
+            if (VlessProfile.FRAG_MODE_FRAGMENT.equals(mode)) {
+                return LocaleController.getString(R.string.VlessFragModeFragment);
+            }
+            if (VlessProfile.FRAG_MODE_CUSTOM.equals(mode)) {
+                return LocaleController.getString(R.string.VlessFragModeCustom);
+            }
+            return LocaleController.getString(R.string.VlessFragModeOff);
         }
     }
 

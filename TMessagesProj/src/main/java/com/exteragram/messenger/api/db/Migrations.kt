@@ -45,3 +45,14 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         db.execSQL("ALTER TABLE `ProfileDTO` ADD COLUMN `number` INTEGER")
     }
 }
+
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `deleted_messages` (`accountId` INTEGER NOT NULL, `dialogId` INTEGER NOT NULL, `messageId` INTEGER NOT NULL, `senderId` INTEGER NOT NULL, `senderName` TEXT NOT NULL, `text` TEXT NOT NULL, `mediaType` TEXT NOT NULL, `mediaPath` TEXT, `messageDate` INTEGER NOT NULL, `deletedAt` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `dialogId`, `messageId`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_deleted_messages_accountId_dialogId_deletedAt` ON `deleted_messages` (`accountId`, `dialogId`, `deletedAt`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_deleted_messages_accountId_deletedAt` ON `deleted_messages` (`accountId`, `deletedAt`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `edited_messages` (`accountId` INTEGER NOT NULL, `dialogId` INTEGER NOT NULL, `messageId` INTEGER NOT NULL, `versionId` INTEGER NOT NULL, `senderId` INTEGER NOT NULL, `text` TEXT NOT NULL, `mediaType` TEXT NOT NULL, `editDate` INTEGER NOT NULL, `isOriginal` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `dialogId`, `messageId`, `versionId`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_edited_messages_accountId_dialogId_messageId_editDate` ON `edited_messages` (`accountId`, `dialogId`, `messageId`, `editDate`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_edited_messages_accountId_versionId` ON `edited_messages` (`accountId`, `versionId`)")
+    }
+}

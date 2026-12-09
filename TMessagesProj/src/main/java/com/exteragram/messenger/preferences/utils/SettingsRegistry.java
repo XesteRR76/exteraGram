@@ -22,6 +22,7 @@ import com.exteragram.messenger.feed.ui.FeedChannelsActivity;
 import com.exteragram.messenger.plugins.PluginsController;
 import com.exteragram.messenger.plugins.ui.PluginsInfoActivity;
 import com.exteragram.messenger.pillstack.ui.PillStackPreferencesActivity;
+import com.exteragram.messenger.preferences.AyuPreferencesActivity;
 import com.exteragram.messenger.preferences.BasePreferencesActivity;
 import com.exteragram.messenger.preferences.GeneralPreferencesActivity;
 import com.exteragram.messenger.preferences.MainPreferencesActivity;
@@ -64,6 +65,7 @@ public class SettingsRegistry {
             Map.entry(GeneralPreferencesActivity.class, R.drawable.msg_media),
             Map.entry(AppearancePreferencesActivity.class, R.drawable.msg_theme),
             Map.entry(ChatsPreferencesActivity.class, R.drawable.msg_discussion),
+            Map.entry(AyuPreferencesActivity.class, R.drawable.msg_stories_stealth),
             Map.entry(PluginsInfoActivity.class, R.drawable.msg_plugins),
             Map.entry(OtherPreferencesActivity.class, R.drawable.msg_fave),
             Map.entry(AiPreferencesActivity.class, R.drawable.msg_bot),

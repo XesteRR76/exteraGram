@@ -4918,6 +4918,15 @@ public class MessagesStorage extends BaseController {
                         message.readAttachPath(data, getUserConfig().clientUserId);
                         data.reuse();
                         if (message.media != null) {
+                            if (com.exteragram.messenger.ExteraConfig.getSaveDeletedMedia()) {
+                                message.id = cursor.intValue(1);
+                                message.date = cursor.intValue(2);
+                                message.dialog_id = cursor.longValue(3);
+                                com.exteragram.messenger.ayu.AyuHistoryController.preserveTtlMedia(currentAccount, dialogId, message);
+                                if (com.exteragram.messenger.ExteraConfig.getSaveDeletedMessages()) {
+                                    continue;
+                                }
+                            }
                             if (!addFilesToDelete(message, filesToDelete, idsToDelete, namesToDelete, true)) {
                                 continue;
                             } else {
@@ -12211,16 +12220,18 @@ public class MessagesStorage extends BaseController {
                 for (int i = 0; i < messages.size(); ++i) {
                     TLRPC.Message msg = messages.get(i);
                     if (msg != null && msg.report_delivery_until_date != 0) {
-                        if (currentTime < 0) {
-                            currentTime = getConnectionsManager().getCurrentTime();
-                        }
-                        if (currentTime <= msg.report_delivery_until_date) {
-                            final long did = MessageObject.getDialogId(msg);
-                            final int mid = msg.id;
-                            if (reportMessagesDelivery == null) {
-                                reportMessagesDelivery = new ArrayList<>();
+                        if (!com.exteragram.messenger.ExteraConfig.getGhostDontReadMessages()) {
+                            if (currentTime < 0) {
+                                currentTime = getConnectionsManager().getCurrentTime();
                             }
-                            reportMessagesDelivery.add(new Pair<>(did, mid));
+                            if (currentTime <= msg.report_delivery_until_date) {
+                                final long did = MessageObject.getDialogId(msg);
+                                final int mid = msg.id;
+                                if (reportMessagesDelivery == null) {
+                                    reportMessagesDelivery = new ArrayList<>();
+                                }
+                                reportMessagesDelivery.add(new Pair<>(did, mid));
+                            }
                         }
                         msg.flags2 &=~ 32;
                         msg.report_delivery_until_date = 0;
@@ -14774,9 +14785,12 @@ public class MessagesStorage extends BaseController {
                     for (int a = 0, N = dialogs.size(); a < N; a++) {
                         long dialogId = dialogs.keyAt(a);
                         ArrayList<Integer> mids = dialogs.valueAt(a);
+                        if (com.exteragram.messenger.ExteraConfig.getSaveDeletedMessages()) {
+                            com.exteragram.messenger.ayu.AyuHistoryController.markDeletedInMemory(currentAccount, dialogId, mids);
+                        }
                         AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, mids, 0L, false));
                         updateDialogsWithReadMessagesInternal(mids, null, null, null, null);
-                        markMessagesAsDeletedInternal(dialogId, mids, true, 0, 0);
+                        markMessagesAsDeletedInternal(dialogId, mids, true, 0, 0, true);
                         updateDialogsWithDeletedMessagesInternal(dialogId, 0, mids, null);
                     }
                 }
@@ -14825,8 +14839,17 @@ public class MessagesStorage extends BaseController {
     }
 
     private ArrayList<Long> markMessagesAsDeletedInternal(long dialogId, ArrayList<Integer> messages, boolean deleteFiles, int mode, int threadMessageId) {
+        return markMessagesAsDeletedInternal(dialogId, messages, deleteFiles, mode, threadMessageId, false);
+    }
+
+    private ArrayList<Long> markMessagesAsDeletedInternal(long dialogId, ArrayList<Integer> messages, boolean deleteFiles, int mode, int threadMessageId, boolean keepAyuDeleted) {
         SQLiteCursor cursor = null;
         SQLitePreparedStatement state = null;
+        final boolean preserveByAyu = keepAyuDeleted && com.exteragram.messenger.ExteraConfig.getSaveDeletedMessages()
+                && mode != ChatActivity.MODE_SCHEDULED
+                && mode != ChatActivity.MODE_QUICK_REPLIES
+                && mode != ChatActivity.MODE_WELCOME_MESSAGES;
+        LongSparseArray<ArrayList<TLRPC.Message>> ayuSavedByDialog = null;
         try {
             if (getUserConfig().getClientUserId() == dialogId) {
                 database.executeFast(String.format(Locale.US, "DELETE FROM tag_message_id WHERE mid IN(%s)", TextUtils.join(",", messages))).stepThis().dispose();
@@ -14941,7 +14964,7 @@ public class MessagesStorage extends BaseController {
                                 }
                             }
                         }
-                        if (!DialogObject.isEncryptedDialog(did) && !deleteFiles && did != currentUser) {
+                        if (!preserveByAyu && !DialogObject.isEncryptedDialog(did) && !deleteFiles && did != currentUser) {
                             continue;
                         }
                         NativeByteBuffer data = cursor.byteBufferValue(1);
@@ -14952,7 +14975,23 @@ public class MessagesStorage extends BaseController {
                                 deletedMessages.add(message);
                             }
                             data.reuse();
-                            if (DialogObject.isEncryptedDialog(did) || deleteFiles) {
+                            if (preserveByAyu) {
+                                if (message.dialog_id == 0) {
+                                    message.dialog_id = did;
+                                }
+                                if (message.id == 0) {
+                                    message.id = mid;
+                                }
+                                if (ayuSavedByDialog == null) {
+                                    ayuSavedByDialog = new LongSparseArray<>();
+                                }
+                                ArrayList<TLRPC.Message> list = ayuSavedByDialog.get(did);
+                                if (list == null) {
+                                    list = new ArrayList<>();
+                                    ayuSavedByDialog.put(did, list);
+                                }
+                                list.add(message);
+                            } else if (DialogObject.isEncryptedDialog(did) || deleteFiles) {
                                 addFilesToDelete(message, filesToDelete, idsToDelete, namesToDelete, false);
                             }
 
@@ -14974,6 +15013,43 @@ public class MessagesStorage extends BaseController {
                 }
                 cursor.dispose();
                 cursor = null;
+
+                if (preserveByAyu) {
+                    if (ayuSavedByDialog != null) {
+                        for (int a = 0, n = ayuSavedByDialog.size(); a < n; a++) {
+                            com.exteragram.messenger.ayu.AyuHistoryController.saveDeletedMessages(currentAccount, ayuSavedByDialog.keyAt(a), ayuSavedByDialog.valueAt(a));
+                        }
+                    }
+                    if (dialogsToUpdate.size() > 0) {
+                        database.beginTransaction();
+                        for (int a = 0; a < dialogsToUpdate.size(); a++) {
+                            long did = dialogsToUpdate.keyAt(a);
+                            Integer[] counts = dialogsToUpdate.valueAt(a);
+                            cursor = database.queryFinalized("SELECT unread_count, unread_count_i FROM dialogs WHERE did = " + did);
+                            int old_unread_count = 0;
+                            int old_mentions_count = 0;
+                            if (cursor.next()) {
+                                old_unread_count = cursor.intValue(0);
+                                old_mentions_count = cursor.intValue(1);
+                            }
+                            cursor.dispose();
+                            cursor = null;
+
+                            dialogsIds.add(did);
+                            state = database.executeFast("UPDATE dialogs SET unread_count = ?, unread_count_i = ? WHERE did = ?");
+                            state.requery();
+                            state.bindInteger(1, Math.max(0, old_unread_count - counts[0]));
+                            state.bindInteger(2, Math.max(0, old_mentions_count - counts[1]));
+                            state.bindLong(3, did);
+                            state.step();
+                            state.dispose();
+                            state = null;
+                        }
+                        resetAllUnreadCounters(false);
+                        updateWidgets(dialogsIds);
+                    }
+                    return dialogsIds;
+                }
 
                 ArrayList<TopicKey> topicsToDelete = null;
 
@@ -15622,6 +15698,13 @@ public class MessagesStorage extends BaseController {
 
     public void updateDialogsWithDeletedMessages(long dialogId, long channelId, ArrayList<Integer> messages, ArrayList<Long> additionalDialogsToUpdate) {
         executeInStorageQueue(() -> updateDialogsWithDeletedMessagesInternal(dialogId, channelId, messages, additionalDialogsToUpdate));
+    }
+
+    public ArrayList<Long> markMessagesAsDeletedRemote(long dialogId, ArrayList<Integer> messages) {
+        if (messages == null || messages.isEmpty()) {
+            return null;
+        }
+        return markMessagesAsDeletedInternal(dialogId, messages, true, 0, 0, true);
     }
 
     public ArrayList<Long> markMessagesAsDeleted(long dialogId, ArrayList<Integer> messages, boolean useQueue, boolean deleteFiles, int mode, int topicId) {
@@ -16607,6 +16690,9 @@ public class MessagesStorage extends BaseController {
                                     TLRPC.Message oldMessage = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
                                     oldMessage.readAttachPath(data, getUserConfig().clientUserId);
                                     data.reuse();
+                                    if (com.exteragram.messenger.ExteraConfig.getSaveMessagesHistory()) {
+                                        com.exteragram.messenger.ayu.AyuHistoryController.saveEditedMessage(currentAccount, MessageObject.getDialogId(message), oldMessage, message);
+                                    }
                                     if (reactionUpdates != null) {
                                         reactionUpdates.add(new SavedReactionsUpdate(selfId, oldMessage, message));
                                     }

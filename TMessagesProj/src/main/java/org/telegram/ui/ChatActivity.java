@@ -1497,6 +1497,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int OPTION_IMPORT_SETTINGS = 207;
     private final static int OPTION_PLUGINS_ITEMS = 208;
     private final static int OPTION_GO_TO_POST = 209;
+    private final static int OPTION_EDIT_HISTORY = 210;
 
     private final Client client = new Client.Builder().build();
 
@@ -1943,6 +1944,7 @@ public class ChatActivity extends BaseFragment implements
 
     private final static int copy_business_link = 65;
     private final static int share_business_link = 66;
+    private final static int ayu_deleted_archive = 67;
     private final static int rename_business_link = 67;
     private final static int delete_business_link = 68;
 
@@ -2293,7 +2295,7 @@ public class ChatActivity extends BaseFragment implements
 
     private long getAvailableMessageActions(MessageObject messageObject) {
         MessageObject.GroupedMessages messageGroup = getValidGroupedMessage(messageObject);
-        boolean noForwards = getMessagesController().isPeerNoForwards(getDialogId()) || messageObject.messageOwner.noforwards || getDialogId() == UserObject.VERIFY;
+        boolean noForwards = getMessagesController().isPeerNoForwards(getDialogId()) || MessageObject.isMessageNoForwards(messageObject.messageOwner) || getDialogId() == UserObject.VERIFY;
         boolean protectedContent = isSecretChat() || messageObject.isSecretMedia() || messageObject.isExpiredStory() || messageObject.type == MessageObject.TYPE_JOINED_CHANNEL;
         boolean allowChatActions = !messageObject.isExpiredStory() && chatMode != MODE_SCHEDULED && (threadMessageObjects == null || !threadMessageObjects.contains(messageObject)) &&
                 !messageObject.isSponsored() && (getMessageType(messageObject) != 1 || messageObject.getDialogId() != mergeDialogId) &&
@@ -3861,7 +3863,7 @@ public class ChatActivity extends BaseFragment implements
             }
             final boolean noforwards = (
                     chatActivity != null && chatActivity.isPeerNoForwards() ||
-                            selectedView != null && selectedView.getMessageObject() != null && selectedView.getMessageObject().messageOwner != null && selectedView.getMessageObject().messageOwner.noforwards
+                            selectedView != null && selectedView.getMessageObject() != null && MessageObject.isMessageNoForwards(selectedView.getMessageObject().messageOwner)
             );
             return !isFactCheck && (
                     chatActivity != null && chatActivity.getCurrentEncryptedChat() == null &&
@@ -3882,7 +3884,7 @@ public class ChatActivity extends BaseFragment implements
             }
             return chatActivity == null || !(
                     !DialogObject.isEncryptedDialog(chatActivity.getDialogId()) && chatActivity.isPeerNoForwards() ||
-                            selectedView != null && selectedView.getMessageObject() != null && (selectedView.getMessageObject().messageOwner != null && selectedView.getMessageObject().messageOwner.noforwards)
+                            selectedView != null && selectedView.getMessageObject() != null && MessageObject.isMessageNoForwards(selectedView.getMessageObject().messageOwner)
             );
         }
 
@@ -4289,6 +4291,8 @@ public class ChatActivity extends BaseFragment implements
                         return;
                     }
                     showDialog(AlertsCreator.createTTLAlert(getParentActivity(), currentEncryptedChat, themeDelegate).create());
+                } else if (id == ayu_deleted_archive) {
+                    com.exteragram.messenger.ayu.DeletedMessagesActivity.open(ChatActivity.this, dialog_id);
                 } else if (id == clear_history || id == delete_chat || id == auto_delete_timer) {
                     if (getParentActivity() == null) {
                         return;
@@ -4884,6 +4888,9 @@ public class ChatActivity extends BaseFragment implements
             if (!isTopic && !ChatObject.isMonoForum(currentChat)) {
                 clearHistoryItem = headerItem.lazilyAddSubItem(clear_history, R.drawable.msg_clear,
                     LocaleController.getString(UserObject.isBotForum(currentUser) ? R.string.ClearAllHistory : R.string.ClearHistory));
+            }
+            if (chatMode == MODE_DEFAULT && ExteraConfig.getSaveDeletedMessages()) {
+                headerItem.lazilyAddSubItem(ayu_deleted_archive, R.drawable.msg_delete, LocaleController.getString(R.string.AyuDeletedMessagesArchive));
             }
             boolean addedSettings = false;
             if (!isTopic) {
@@ -13261,7 +13268,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private boolean canSaveSelectedMessage(MessageObject messageObject) {
-        return !isPeerNoForwards() && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards) && !messageObject.isRoundOnce() && !messageObject.isVoiceOnce();
+        return !isPeerNoForwards() && !MessageObject.isMessageNoForwards(messageObject.messageOwner) && !messageObject.isRoundOnce() && !messageObject.isVoiceOnce();
     }
 
     private boolean hasSelectedNoforwardsMessage() {
@@ -13269,7 +13276,7 @@ public class ChatActivity extends BaseFragment implements
             for (SparseArrayWithTouch<MessageObject> selectedMessagesId : selectedMessagesIds) {
                 for (int j = 0; j < selectedMessagesId.size(); ++j) {
                     MessageObject msg = selectedMessagesId.valueAt(j);
-                    if (msg != null && msg.messageOwner != null && msg.messageOwner.noforwards) {
+                    if (msg != null && MessageObject.isMessageNoForwards(msg.messageOwner)) {
                         return true;
                     }
                 }
@@ -14664,7 +14671,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void showTextSelectionHint(MessageObject messageObject) {
-        if (getParentActivity() == null || getMessagesController().isPeerNoForwards(messageObject.getDialogId()) || messageObject.messageOwner != null && messageObject.messageOwner.noforwards) {
+        if (getParentActivity() == null || getMessagesController().isPeerNoForwards(messageObject.getDialogId()) || MessageObject.isMessageNoForwards(messageObject.messageOwner)) {
             return;
         }
         CharSequence text;
@@ -20770,7 +20777,7 @@ public class ChatActivity extends BaseFragment implements
             if (selectedMessagesIds[index].indexOfKey(messageObject.getId()) >= 0) {
                 selectedMessagesIds[index].remove(messageObject.getId());
                 if (!isReport()) {
-                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards)) {
+                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !MessageObject.isMessageNoForwards(messageObject.messageOwner)) {
                         selectedMessagesCanCopyIds[index].remove(messageObject.getId());
                     }
                     if (!messageObject.isAnimatedEmoji() && (messageObject.isSticker() || messageObject.isAnimatedSticker()) && MessageObject.isStickerHasSet(messageObject.getDocument())) {
@@ -20806,7 +20813,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 selectedMessagesIds[index].put(messageObject.getId(), messageObject);
                 if (!isReport()) {
-                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards)) {
+                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !MessageObject.isMessageNoForwards(messageObject.messageOwner)) {
                         selectedMessagesCanCopyIds[index].put(messageObject.getId(), messageObject);
                     }
                     if (!messageObject.isAnimatedEmoji() && (messageObject.isSticker() || messageObject.isAnimatedSticker()) && MessageObject.isStickerHasSet(messageObject.getDocument())) {
@@ -28909,6 +28916,38 @@ public class ChatActivity extends BaseFragment implements
         } else if (channelId != 0) {
             return;
         }
+        if (ExteraConfig.getSaveDeletedMessages() && loadIndex == 0 && !markAsDeletedMessages.isEmpty()) {
+            ArrayList<Integer> remaining = new ArrayList<>(markAsDeletedMessages.size());
+            boolean updatedAyu = false;
+            for (int a = 0; a < markAsDeletedMessages.size(); a++) {
+                Integer mid = markAsDeletedMessages.get(a);
+                if (mid != null && com.exteragram.messenger.ayu.AyuHistoryController.isDeleted(currentAccount, dialog_id, mid)) {
+                    MessageObject obj = messagesDict[0].get(mid);
+                    if (obj != null) {
+                        obj.deleted = false;
+                        obj.resetLayout();
+                        updatedAyu = true;
+                    }
+                    if (filteredMessagesDict != null) {
+                        MessageObject fobj = filteredMessagesDict.get(mid);
+                        if (fobj != null) {
+                            fobj.deleted = false;
+                            fobj.resetLayout();
+                            updatedAyu = true;
+                        }
+                    }
+                } else if (mid != null) {
+                    remaining.add(mid);
+                }
+            }
+            if (updatedAyu) {
+                updateVisibleRows();
+            }
+            if (remaining.isEmpty()) {
+                return;
+            }
+            markAsDeletedMessages = remaining;
+        }
         if (replyingMessageObject != null && markAsDeletedMessages.contains(replyingMessageObject.getId())) {
             replyingMessageObject = null;
             replyingQuote = null;
@@ -36424,6 +36463,12 @@ public class ChatActivity extends BaseFragment implements
                 }
                 if (!BulletinFactory.of(ChatActivity.this).showForwardedBulletinWithTag(getUserConfig().getClientUserId(), messages.size())) {
                     undoView.showWithAction(getUserConfig().getClientUserId(), UndoView.ACTION_FWD_MESSAGES, messages.size());
+                }
+                break;
+            }
+            case OPTION_EDIT_HISTORY: {
+                if (selectedObject != null && getParentActivity() != null) {
+                    com.exteragram.messenger.ayu.EditHistoryBottomSheet.show(this, selectedObject);
                 }
                 break;
             }
@@ -50170,6 +50215,11 @@ public class ChatActivity extends BaseFragment implements
                 items.add(LocaleController.getString(R.string.Details));
                 options.add(OPTION_DETAILS);
                 icons.add(R.drawable.msg_info);
+            }
+            if (!selectedObject.isSponsored() && com.exteragram.messenger.ayu.AyuHistoryController.hasEditHistorySync(currentAccount, dialog_id, selectedObject.getId())) {
+                items.add(LocaleController.getString(R.string.AyuEditHistoryTitle));
+                options.add(OPTION_EDIT_HISTORY);
+                icons.add(R.drawable.msg_recent);
             }
             if (pluginsContextMenuItems != null && !pluginsContextMenuItems.isEmpty()) {
                 items.add(LocaleController.getString(R.string.Plugins));

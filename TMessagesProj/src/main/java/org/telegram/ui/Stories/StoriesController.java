@@ -1356,6 +1356,9 @@ public class StoriesController {
         userStories.max_read_id = newReadId;
         dialogIdToMaxReadId.put(dialogId, newReadId);
         if (newReadId > currentReadId) {
+            if (ExteraConfig.getGhostDontReadStories()) {
+                return false;
+            }
             if (!profile) {
                 storiesStorage.updateMaxReadId(dialogId, newReadId);
             }
@@ -3784,6 +3787,7 @@ public class StoriesController {
         }
 
         protected boolean markAsRead(int storyId) {
+            if (ExteraConfig.getGhostDontReadStories()) return false;
             if (seenStories.contains(storyId)) return false;
             seenStories.add(storyId);
             saveCache();

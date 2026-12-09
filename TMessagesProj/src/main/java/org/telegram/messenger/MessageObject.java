@@ -7968,6 +7968,8 @@ public class MessageObject {
             applyTimestampsHighlightForReplyMsg(caption);
             if (captionLinksHidden) {
                 removeLinks(caption);
+            } else {
+                addVlessLinks(caption);
             }
         }
     }
@@ -8934,13 +8936,96 @@ public class MessageObject {
         if (!(messageText instanceof Spannable)) {
             messageText = new SpannableStringBuilder(messageText);
         }
-        final boolean hasUrls = addEntitiesToText(messageText, useManualParse);
+        boolean hasUrls = addEntitiesToText(messageText, useManualParse);
         textLinksHidden = shouldHideLinks();
         if (textLinksHidden) {
             removeLinks(messageText);
             return false;
         }
+        if (addVlessLinks(messageText)) {
+            hasUrls = true;
+        }
         return hasUrls;
+    }
+
+    private static Pattern vlessUrlPattern;
+
+    private static boolean containsVlessScheme(CharSequence text) {
+        if (text == null) {
+            return false;
+        }
+        final int len = text.length();
+        for (int i = 0; i <= len - 8; i++) {
+            final char c = text.charAt(i);
+            if ((c == 'v' || c == 'V')
+                    && (text.charAt(i + 1) == 'l' || text.charAt(i + 1) == 'L')
+                    && (text.charAt(i + 2) == 'e' || text.charAt(i + 2) == 'E')
+                    && (text.charAt(i + 3) == 's' || text.charAt(i + 3) == 'S')
+                    && (text.charAt(i + 4) == 's' || text.charAt(i + 4) == 'S')
+                    && text.charAt(i + 5) == ':'
+                    && text.charAt(i + 6) == '/'
+                    && text.charAt(i + 7) == '/') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean addVlessLinks(CharSequence text) {
+        if (!(text instanceof Spannable) || !containsVlessScheme(text)) {
+            return false;
+        }
+        final Spannable spannable = (Spannable) text;
+        if (vlessUrlPattern == null) {
+            vlessUrlPattern = Pattern.compile("(?i)vless://[^\\s<>\"']+");
+        }
+        boolean added = false;
+        final Matcher matcher = vlessUrlPattern.matcher(text);
+        while (matcher.find()) {
+            final int start = matcher.start();
+            if (start > 0 && Character.isLetterOrDigit(text.charAt(start - 1))) {
+                continue;
+            }
+            int end = matcher.end();
+            while (end > start + 8) {
+                final char last = text.charAt(end - 1);
+                if (last == '.' || last == ',' || last == ';' || last == '!' || last == '?' || last == '\u0000') {
+                    end--;
+                } else if (last == ')' && text.subSequence(start, end).toString().indexOf('(') < 0) {
+                    end--;
+                } else {
+                    break;
+                }
+            }
+            if (end <= start + 8) {
+                continue;
+            }
+            String uri = text.subSequence(start, end).toString();
+            if (!uri.startsWith("vless://")) {
+                uri = "vless://" + uri.substring(8);
+            }
+            final ClickableSpan[] existing = spannable.getSpans(start, end, ClickableSpan.class);
+            boolean skip = false;
+            if (existing != null) {
+                for (ClickableSpan span : existing) {
+                    if (!(span instanceof URLSpanReplacement) && (span instanceof URLSpan)) {
+                        final String existingUrl = ((URLSpan) span).getURL();
+                        if (existingUrl != null && existingUrl.regionMatches(true, 0, "vless://", 0, 8) && existingUrl.length() < uri.length()) {
+                            spannable.removeSpan(span);
+                            continue;
+                        }
+                    }
+                    skip = true;
+                    break;
+                }
+            }
+            if (skip) {
+                continue;
+            }
+            spannable.setSpan(new URLSpanNoUnderline(uri), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            added = true;
+        }
+        return added;
     }
 
     public static StaticLayout makeStaticLayout(CharSequence text_, TextPaint paint, int width, float lineSpacingMult, float lineSpacingAdd, boolean dontIncludePad) {
@@ -12023,10 +12108,14 @@ public class MessageObject {
         return canEditMessageScheduleTime(currentAccount, messageOwner, chat);
     }
 
+    public static boolean isMessageNoForwards(TLRPC.Message msg) {
+        return msg != null && msg.noforwards && !com.exteragram.messenger.ExteraConfig.getBypassNoForwards();
+    }
+
     public boolean canForwardMessage() {
         if (isQuickReply()) return false;
         if (type == TYPE_GIFT_STARS || type == TYPE_GIFT_THEME_UPDATE || type == TYPE_SUGGEST_BIRTHDAY || type == TYPE_GIFT_OFFER || type == TYPE_SHARING_OFFER || type == TYPE_COMMUNITY_CHANGED) return false;
-        return !(messageOwner instanceof TLRPC.TL_message_secret) && !needDrawBluredPreview() && !isLiveLocation() && type != MessageObject.TYPE_PHONE_CALL && !isSponsored() && !messageOwner.noforwards;
+        return !(messageOwner instanceof TLRPC.TL_message_secret) && !needDrawBluredPreview() && !isLiveLocation() && type != MessageObject.TYPE_PHONE_CALL && !isSponsored() && !isMessageNoForwards(messageOwner);
     }
 
     public boolean canEditMedia() {

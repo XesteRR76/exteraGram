@@ -163,6 +163,16 @@ public class VoIPHelper {
 			return;
 		}
 
+		if (com.exteragram.messenger.ExteraConfig.getAskBeforeCall()) {
+			new AlertDialog.Builder(activity)
+					.setTitle(LocaleController.getString(R.string.AyuConfirmSendTitle))
+					.setMessage(LocaleController.getString(R.string.AyuConfirmCallText))
+					.setPositiveButton(LocaleController.getString(R.string.Call), (d, w) ->
+							initiateCall(null, chat, hash, false, false, createCall, checkJoiner, activity, fragment, accountInstance))
+					.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+					.show();
+			return;
+		}
 		initiateCall(null, chat, hash, false, false, createCall, checkJoiner, activity, fragment, accountInstance);
 	}
 
