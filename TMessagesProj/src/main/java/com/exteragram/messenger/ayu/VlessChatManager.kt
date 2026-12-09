@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.os.Looper
 import android.text.InputType
 import android.text.TextUtils
 import android.util.Base64
@@ -142,7 +143,7 @@ object VlessChatManager {
             NotificationCenter.getInstance(accountId).postNotificationName(NotificationCenter.dialogsNeedReload)
             NotificationCenter.getInstance(accountId).postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL)
         }
-        if (AndroidUtilities.isUIThread()) run.run() else AndroidUtilities.runOnUIThread(run)
+        if (Looper.myLooper() == Looper.getMainLooper()) run.run() else AndroidUtilities.runOnUIThread(run)
     }
 
     // ==================== 1. BOTTOM PIN ====================
